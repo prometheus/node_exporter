@@ -9,6 +9,7 @@ require (
 	github.com/andybalholm/brotli v1.2.0
 	github.com/beevik/ntp v1.3.0
 	github.com/bramvdbogaerde/go-scp v1.4.0
+	github.com/cilium/ebpf v0.17.3
 	github.com/chaolihf/goja v0.9.1
 	github.com/chaolihf/gopsutil v0.0.4
 	github.com/chaolihf/mind-cluster v0.0.5-beta

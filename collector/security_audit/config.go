@@ -1,0 +1,155 @@
+package securityaudit
+
+import (
+	"flag"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/alecthomas/units"
+)
+
+// Config contains the raw eBPF security audit settings supplied by node_exporter.
+// Values remain strings so disabled collectors never validate or act on auxiliary flags.
+type Config struct {
+	PIDs                    string
+	Output                  string
+	OutputMaxSize           string
+	StatsInterval           string
+	Modules                 string
+	FileRWMode              string
+	FileRWAggregateInterval string
+}
+
+// DefaultConfig returns the compatibility collector's original command-line defaults.
+func DefaultConfig() Config {
+	return Config{
+		PIDs:                    "",
+		Output:                  "-",
+		OutputMaxSize:           "1GB",
+		StatsInterval:           "10s",
+		Modules:                 "proc,file,network,ops",
+		FileRWMode:              "raw",
+		FileRWAggregateInterval: "1s",
+	}
+}
+
+// runtimeConfig stores validated settings used by one running collector.
+type runtimeConfig struct {
+	pids                    []uint32
+	output                  string
+	outputMaxSize           int64
+	statsInterval           time.Duration
+	modules                 moduleSet
+	fileRWMode              string
+	fileRWAggregateInterval time.Duration
+}
+
+// parseConfig validates node_exporter's deferred raw settings before any kernel interaction occurs.
+func parseConfig(raw Config) (runtimeConfig, error) {
+	return parseArgs([]string{
+		"--pids=" + raw.PIDs,
+		"--output=" + raw.Output,
+		"--output-max-size=" + raw.OutputMaxSize,
+		"--stats-interval=" + raw.StatsInterval,
+		"--modules=" + raw.Modules,
+		"--file-rw-mode=" + raw.FileRWMode,
+		"--file-rw-aggregate-interval=" + raw.FileRWAggregateInterval,
+	})
+}
+
+// parseArgs preserves the standalone collector's validation semantics for migrated tests.
+func parseArgs(args []string) (runtimeConfig, error) {
+	fs := flag.NewFlagSet("security_audit", flag.ContinueOnError)
+	var pidsText string
+	var modulesText string
+	var outputMaxSizeText string
+	cfg := runtimeConfig{}
+	fs.StringVar(&pidsText, "pids", "", "comma-separated root process IDs (TGIDs); empty means all")
+	fs.StringVar(&cfg.output, "output", "-", "JSON Lines output path; - means stdout")
+	fs.StringVar(&outputMaxSizeText, "output-max-size", "1GB", "maximum size of each JSON Lines output shard")
+	fs.DurationVar(&cfg.statsInterval, "stats-interval", 10*time.Second, "kernel statistics interval; 0 disables periodic output")
+	fs.StringVar(&modulesText, "modules", "proc,file,network,ops", "enabled audit modules: proc,file,network,ops")
+	fs.StringVar(&cfg.fileRWMode, "file-rw-mode", "raw", "file read/write output mode: raw or aggregate")
+	fs.DurationVar(&cfg.fileRWAggregateInterval, "file-rw-aggregate-interval", time.Second,
+		"file read/write aggregate window: 1s, 5s, 10s, 30s, or 60s")
+	if err := fs.Parse(args); err != nil {
+		return runtimeConfig{}, err
+	}
+	if fs.NArg() != 0 {
+		return runtimeConfig{}, fmt.Errorf("unexpected positional arguments: %s", strings.Join(fs.Args(), " "))
+	}
+
+	var err error
+	if cfg.pids, err = parsePIDList(pidsText); err != nil {
+		return runtimeConfig{}, fmt.Errorf("parse --pids: %w", err)
+	}
+	if cfg.modules, err = parseModules(modulesText); err != nil {
+		return runtimeConfig{}, fmt.Errorf("parse --modules: %w", err)
+	}
+	if strings.TrimSpace(cfg.output) == "" {
+		return runtimeConfig{}, fmt.Errorf("--output cannot be empty")
+	}
+	outputMaxSize, err := units.ParseBase2Bytes(outputMaxSizeText)
+	if err != nil {
+		return runtimeConfig{}, fmt.Errorf("parse --output-max-size: %w", err)
+	}
+	if outputMaxSize <= 0 {
+		return runtimeConfig{}, fmt.Errorf("--output-max-size must be greater than zero")
+	}
+	cfg.outputMaxSize = int64(outputMaxSize)
+	if cfg.statsInterval < 0 {
+		return runtimeConfig{}, fmt.Errorf("--stats-interval cannot be negative")
+	}
+	if cfg.fileRWMode != "raw" && cfg.fileRWMode != "aggregate" {
+		return runtimeConfig{}, fmt.Errorf("--file-rw-mode must be raw or aggregate")
+	}
+	if !validAggregateInterval(cfg.fileRWAggregateInterval) {
+		return runtimeConfig{}, fmt.Errorf("--file-rw-aggregate-interval must be one of 1s, 5s, 10s, 30s, or 60s")
+	}
+	return cfg, nil
+}
+
+// validAggregateInterval keeps the public window set deliberately bounded and predictable.
+func validAggregateInterval(interval time.Duration) bool {
+	switch interval {
+	case time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second, 60 * time.Second:
+		return true
+	default:
+		return false
+	}
+}
+
+// aggregateIntervalText preserves the CLI's seconds vocabulary, including 60s instead of 1m0s.
+func aggregateIntervalText(interval time.Duration) string {
+	return fmt.Sprintf("%ds", int64(interval/time.Second))
+}
+
+// parsePIDList converts a comma-separated TGID allowlist into sorted unique values.
+func parsePIDList(text string) ([]uint32, error) {
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+
+	seen := make(map[uint32]struct{})
+	for _, part := range strings.Split(text, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return nil, fmt.Errorf("empty PID item")
+		}
+		value, err := strconv.ParseUint(part, 10, 32)
+		if err != nil || value == 0 {
+			return nil, fmt.Errorf("invalid PID %q", part)
+		}
+		seen[uint32(value)] = struct{}{}
+	}
+
+	result := make([]uint32, 0, len(seen))
+	for pid := range seen {
+		result = append(result, pid)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i] < result[j] })
+	return result, nil
+}
