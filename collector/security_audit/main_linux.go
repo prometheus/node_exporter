@@ -33,6 +33,9 @@ var statNames = []string{
 	"exec_argv_truncated",
 	"filtered",
 	"ringbuf_dropped",
+	"ssh_command_emitted", "ssh_command_bytes", "ssh_command_truncated", "ssh_read_failed",
+	"ssh_parse_read_failed", "ssh_parse_limit", "ssh_parse_unsupported",
+	"file_io_aggregated", "file_aggregate_dropped", "file_aggregate_deferred",
 }
 
 type inspectedKernel struct {
@@ -40,6 +43,97 @@ type inspectedKernel struct {
 	arch    string
 	types   *btf.Spec
 	inetABI inetCSKAcceptABI
+}
+
+type auditActivation struct {
+	modules          moduleSet
+	loaded           *loadedAuditObjects
+	links            []link.Link
+	resolved         []processSnapshot
+	profile          compatibilityProfile
+	preferredProfile compatibilityProfile
+	activationErrors []string
+	sshTracker       *sshSessionTracker
+	sshProbes        *sshProbeManager
+}
+
+// activateAudit loads, configures, and attaches one exact module set as an all-or-nothing attempt.
+func activateAudit(ctx context.Context, kernel inspectedKernel, cfg runtimeConfig,
+	modules moduleSet, logger *log.Logger) (*auditActivation, error) {
+	preferred := selectCompatibility(kernel, modules)
+	var sshBtrfs sshBtrfsLayout
+	if modules.enabled(moduleSSH) {
+		var err error
+		sshBtrfs, err = inspectSSHBtrfsLayout(kernel.types, btf.LoadKernelModuleSpec)
+		if err != nil {
+			logger.Printf("security_audit SSH Btrfs shell identity unavailable: %v", err)
+		}
+	}
+	var activationErrors []string
+	aggregateInterval := time.Duration(0)
+	if cfg.fileRWMode == "aggregate" {
+		aggregateInterval = cfg.fileRWAggregateInterval
+	}
+	for _, candidate := range backendCandidates(preferred, modules) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		loaded, loadErr := loadSelectedBPFObjects(modules, len(cfg.pids) > 0, candidate,
+			ebpf.CollectionOptions{Programs: ebpf.ProgramOptions{KernelTypes: kernel.types}}, sshBtrfs, cfg.ringbufSize, aggregateInterval)
+		if loadErr != nil {
+			activationErrors = append(activationErrors, fmt.Sprintf("load(file=%s,network=%s): %s",
+				candidate.fileBackend, candidate.networkBackend, compactErrorText(loadErr.Error())))
+			continue
+		}
+		resolved, configureErr := configureProcessScope(loaded.objects, cfg.pids, modules)
+		if configureErr != nil {
+			loaded.Close()
+			return nil, configureErr
+		}
+		links, attachErr := attachAuditPrograms(loaded, modules, len(cfg.pids) > 0, candidate)
+		if attachErr != nil {
+			loaded.Close()
+			activationErrors = append(activationErrors, fmt.Sprintf("attach(file=%s,network=%s): %s",
+				candidate.fileBackend, candidate.networkBackend, compactErrorText(attachErr.Error())))
+			continue
+		}
+		// Refresh after fork hooks are attached so activation cannot miss newly created processes.
+		resolved, configureErr = configureProcessScope(loaded.objects, cfg.pids, modules)
+		if configureErr != nil {
+			closeLinks(links)
+			loaded.Close()
+			return nil, configureErr
+		}
+		var tracker *sshSessionTracker
+		var probes *sshProbeManager
+		if modules.enabled(moduleSSH) {
+			logger.Printf("security_audit SSH Bash loop: program=%s", loaded.bashReturnProgram)
+			probes = newSSHProbeManager(loaded, "/proc", logger)
+			probes.profiles = cfg.sshProfiles
+			probes.resolver = cfg.sshResolver
+			if probeErr := probes.reconcile(); probeErr != nil {
+				probes.Close()
+				closeLinks(links)
+				loaded.Close()
+				activationErrors = append(activationErrors, "ssh_probe_init: "+probeErr.Error())
+				continue
+			}
+			tracker = newSSHSessionTracker(loaded.objects.SshSessions, "/proc", cfg.pids)
+			if trackerErr := tracker.reconcile(); trackerErr != nil {
+				probes.Close()
+				closeLinks(links)
+				loaded.Close()
+				activationErrors = append(activationErrors, "ssh_session_init: "+compactErrorText(trackerErr.Error()))
+				continue
+			}
+		}
+		return &auditActivation{
+			modules: modules, loaded: loaded, links: links, resolved: resolved, profile: candidate,
+			preferredProfile: preferred, activationErrors: activationErrors, sshTracker: tracker, sshProbes: probes,
+		}, nil
+	}
+	return nil, fmt.Errorf("unsupported_capability release=%s arch=%s candidates_exhausted=true errors=%q",
+		kernel.release, kernel.arch, compactErrorText(strings.Join(activationErrors, "; ")))
 }
 
 // Start validates and activates the security audit runtime before returning its lifecycle handle.
@@ -80,6 +174,19 @@ func run(ctx context.Context, raw Config, logger *log.Logger, ready chan<- error
 	if err != nil {
 		return err
 	}
+	cfg.sshProfiles, err = loadSSHProfiles(sshProfilesFile, cfg.modules, logger)
+	if err != nil {
+		logger.Printf("security_audit SSH offline profiles unavailable: %v", err)
+	}
+	if cfg.modules.enabled(moduleSSH) {
+		cfg.sshResolver = newSSHProfileResolver(cfg.output, cfg.sshProfiles, logger)
+		if err != nil {
+			cfg.sshResolver.offlineError = err.Error()
+		}
+		if reportErr := cfg.sshResolver.writeReport(); reportErr != nil {
+			logger.Printf("security_audit SSH autocheck report failed: %v", reportErr)
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -90,75 +197,66 @@ func run(ctx context.Context, raw Config, logger *log.Logger, ready chan<- error
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return fmt.Errorf("remove memlock limit: %w", err)
 	}
-	preferredProfile := selectCompatibility(kernel, cfg.modules)
-	profile := preferredProfile
+	requestedModules := cfg.modules
+	activeModules := requestedModules
+	if requestedModules.enabled(moduleSSH) {
+		if capabilityErr := checkSSHCapabilities(); capabilityErr != nil {
+			activeModules &^= moduleSSH
+			logger.Printf("security_audit module enable failed: module=ssh status=disabled release=%s reason=%q continuing_modules=%s",
+				kernel.release, compactErrorText(capabilityErr.Error()), strings.Join(activeModules.names(), ","))
+		} else {
+			logger.Printf("security_audit module preflight passed: module=ssh release=%s minimum=5.10 hooks=uprobe,uretprobe,sched_process_fork,sched_process_exec,sched_process_exit",
+				kernel.release)
+		}
+	}
+	if activeModules == 0 {
+		return fmt.Errorf("no active eBPF modules: requested=%s", strings.Join(requestedModules.names(), ","))
+	}
+
+	activation, activationErr := activateAudit(ctx, kernel, cfg, activeModules, logger)
+	if activationErr != nil && activeModules.enabled(moduleSSH) && activeModules != moduleSSH {
+		fallbackModules := activeModules &^ moduleSSH
+		logger.Printf("security_audit module enable failed: module=ssh status=disabled release=%s reason=%q continuing_modules=%s",
+			kernel.release, compactErrorText(activationErr.Error()), strings.Join(fallbackModules.names(), ","))
+		activation, activationErr = activateAudit(ctx, kernel, cfg, fallbackModules, logger)
+	}
+	if activationErr != nil {
+		if activeModules == moduleSSH {
+			logger.Printf("security_audit module enable failed: module=ssh status=disabled release=%s reason=%q continuing_modules=none",
+				kernel.release, compactErrorText(activationErr.Error()))
+		}
+		return activationErr
+	}
+	cfg.modules = activation.modules
+	loaded := activation.loaded
+	links := activation.links
+	resolved := activation.resolved
+	profile := activation.profile
+	preferredProfile := activation.preferredProfile
+	defer loaded.Close()
+	defer closeLinks(links)
+	if activation.sshProbes != nil {
+		defer activation.sshProbes.Close()
+	}
+	objects := loaded.objects
 	btfFunctions := cfg.modules.btfFunctionNames(preferredProfile)
 	btfFunctionText := "none"
 	if len(btfFunctions) > 0 {
 		btfFunctionText = strings.Join(btfFunctions, ",")
 	}
-	logger.Printf("security_audit kernel check passed: release=%s arch=%s minimum=5.10 btf=true trampoline=%t enabled_modules=%s btf_functions=%s",
+	logger.Printf("security_audit kernel check passed: release=%s arch=%s minimum=5.10 btf=true trampoline=%t requested_modules=%s active_modules=%s btf_functions=%s",
 		kernel.release, kernel.arch, preferredProfile.trampolineAvailable,
-		strings.Join(cfg.modules.names(), ","), btfFunctionText)
+		strings.Join(requestedModules.names(), ","), strings.Join(cfg.modules.names(), ","), btfFunctionText)
 	if preferredProfile.trampolineError != "" {
 		logger.Printf("security_audit capability fallback: trampoline=false reason=%q file_backend=%s network_backend=%s",
 			compactErrorText(preferredProfile.trampolineError), preferredProfile.fileBackend,
 			preferredProfile.networkBackend)
 	}
-
-	var loaded *loadedAuditObjects
-	var links []link.Link
-	var resolved []processSnapshot
-	var activationErrors []string
-	for _, candidate := range backendCandidates(preferredProfile, cfg.modules) {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		candidateLoaded, loadErr := loadSelectedBPFObjects(cfg.modules, len(cfg.pids) > 0, candidate,
-			ebpf.CollectionOptions{Programs: ebpf.ProgramOptions{KernelTypes: kernel.types}})
-		if loadErr != nil {
-			activationErrors = append(activationErrors, fmt.Sprintf("load(file=%s,network=%s): %s",
-				candidate.fileBackend, candidate.networkBackend, compactErrorText(loadErr.Error())))
-			continue
-		}
-		candidateResolved, configureErr := configureProcessScope(candidateLoaded.objects, cfg.pids, cfg.modules)
-		if configureErr != nil {
-			candidateLoaded.Close()
-			return configureErr
-		}
-		candidateLinks, attachErr := attachAuditPrograms(candidateLoaded, cfg.modules,
-			len(cfg.pids) > 0, candidate)
-		if attachErr != nil {
-			candidateLoaded.Close()
-			activationErrors = append(activationErrors, fmt.Sprintf("attach(file=%s,network=%s): %s",
-				candidate.fileBackend, candidate.networkBackend, compactErrorText(attachErr.Error())))
-			continue
-		}
-		// Refresh after fork is attached so processes created during activation are also seeded.
-		candidateResolved, configureErr = configureProcessScope(candidateLoaded.objects, cfg.pids, cfg.modules)
-		if configureErr != nil {
-			closeLinks(candidateLinks)
-			candidateLoaded.Close()
-			return configureErr
-		}
-		profile = candidate
-		loaded = candidateLoaded
-		links = candidateLinks
-		resolved = candidateResolved
-		break
-	}
-	if loaded == nil {
-		return fmt.Errorf("unsupported_capability release=%s arch=%s candidates_exhausted=true errors=%q",
-			kernel.release, kernel.arch, compactErrorText(strings.Join(activationErrors, "; ")))
-	}
-	defer loaded.Close()
-	defer closeLinks(links)
-	objects := loaded.objects
 	if profile.fileBackend != preferredProfile.fileBackend || profile.networkBackend != preferredProfile.networkBackend {
 		logger.Printf("security_audit capability fallback selected: preferred_file_backend=%s preferred_network_backend=%s file_backend=%s network_backend=%s prior_errors=%q",
 			preferredProfile.fileBackend, preferredProfile.networkBackend,
 			profile.fileBackend, profile.networkBackend,
-			compactErrorText(strings.Join(activationErrors, "; ")))
+			compactErrorText(strings.Join(activation.activationErrors, "; ")))
 	}
 
 	output, err := openOutput(cfg.output, cfg.outputMaxSize)
@@ -174,19 +272,30 @@ func run(ctx context.Context, raw Config, logger *log.Logger, ready chan<- error
 		logger.Printf("security_audit starting: enabled_modules=%s pid_filter=enabled roots=%v resolved=%v inherit_descendants=true output=%s",
 			strings.Join(cfg.modules.names(), ","), cfg.pids, snapshotPIDs(resolved), cfg.output)
 	}
-	logger.Printf("security_audit attached: %s file_backend=%s network_backend=%s file_rw_mode=%s file_rw_aggregate_interval=%s",
+	logger.Printf("security_audit attached: %s file_backend=%s network_backend=%s file_rw_mode=%s file_rw_aggregate_interval=%s ringbuf_size_bytes=%d",
 		moduleAttachmentSummary(cfg.modules, len(cfg.pids) > 0), profile.fileBackend,
 		profile.networkBackend, cfg.fileRWMode,
-		aggregateIntervalText(cfg.fileRWAggregateInterval))
+		aggregateIntervalText(cfg.fileRWAggregateInterval), objects.Events.MaxEntries())
 
 	reader, err := ringbuf.NewReader(objects.Events)
 	if err != nil {
 		return fmt.Errorf("open events RingBuffer: %w", err)
 	}
 	defer reader.Close()
-	var aggregator *fileAggregator
+	var kernelAggregates *fileAggregateFlusher
 	if cfg.modules.enabled(moduleFile) && cfg.fileRWMode == "aggregate" {
-		aggregator = newFileAggregator(cfg.fileRWAggregateInterval)
+		kernelAggregates = newFileAggregateFlusher(loaded, cfg.fileRWAggregateInterval, cfg.ringbufSize)
+	}
+	draining := false
+	var sshCommands *sshCommandProcessor
+	var sshTracker = activation.sshTracker
+	readPollInterval := 500 * time.Millisecond
+	if cfg.modules.enabled(moduleSSH) {
+		eventClock, clockErr := sshEventClock()
+		if clockErr != nil {
+			return fmt.Errorf("SSH event clock: %w", clockErr)
+		}
+		sshCommands = newSSHCommandProcessor(eventClock, sshTracker.enrich)
 	}
 
 	var ticker *time.Ticker
@@ -196,38 +305,94 @@ func run(ctx context.Context, raw Config, logger *log.Logger, ready chan<- error
 		defer ticker.Stop()
 		statsChannel = ticker.C
 	}
+	var sshReconcileTicker *time.Ticker
+	var sshReconcileChannel <-chan time.Time
+	if sshTracker != nil {
+		sshReconcileTicker = time.NewTicker(5 * time.Second)
+		defer sshReconcileTicker.Stop()
+		sshReconcileChannel = sshReconcileTicker.C
+	}
+	var sshRefreshDue time.Time
 	ready <- nil
 	readySent = true
 
 	for {
 		select {
 		case <-ctx.Done():
-			if aggregator != nil {
-				if err := aggregator.flushAll(output); err != nil {
-					return err
-				}
+			if kernelAggregates != nil && !draining {
+				closeLinks(links)
+				kernelAggregates.beginDrain()
+				draining = true
 			}
-			logStats(logger, objects.Stats)
-			return nil
+			if kernelAggregates == nil {
+				if sshCommands != nil {
+					if err := writeSSHCommandRecords(output, sshCommands.flushExpired(time.Now(), true)); err != nil {
+						return err
+					}
+				}
+				logStats(logger, objects.Stats)
+				return nil
+			}
 		case <-statsChannel:
 			logStats(logger, objects.Stats)
+		case <-sshReconcileChannel:
+			if err := sshTracker.reconcile(); err != nil {
+				logger.Printf("security_audit SSH session refresh failed: %v", err)
+			}
+			if err := activation.sshProbes.reconcile(); err != nil {
+				logger.Printf("security_audit SSH probe refresh failed: %v", err)
+			}
+			logger.Printf("security_audit SSH command health: incomplete=%d unconfirmed_remote_discarded=%d parse_snapshots_discarded=%d parse_transport_loss=%d parse_render_failed=%d",
+				sshCommands.incompleteCount, sshCommands.discardedRemote, sshCommands.discardedParse, sshCommands.parseTransportLoss, sshCommands.parseRenderFailure)
 		default:
 		}
 
-		reader.SetDeadline(time.Now().Add(500 * time.Millisecond))
+		now := time.Now()
+		if kernelAggregates != nil {
+			if err := kernelAggregates.step(now); err != nil {
+				return err
+			}
+			if draining && kernelAggregates.drained() {
+				if sshCommands != nil {
+					if err := writeSSHCommandRecords(output, sshCommands.flushExpired(now, true)); err != nil {
+						return err
+					}
+				}
+				logStats(logger, objects.Stats)
+				return nil
+			}
+		}
+		if sshCommands != nil {
+			if err := writeSSHCommandRecords(output, sshCommands.flushExpired(now, false)); err != nil {
+				return err
+			}
+		}
+		if sshTracker != nil && !sshRefreshDue.IsZero() && !sshRefreshDue.After(now) {
+			if err := sshTracker.reconcile(); err != nil {
+				logger.Printf("security_audit SSH session refresh failed: %v", err)
+			}
+			if err := activation.sshProbes.reconcile(); err != nil {
+				logger.Printf("security_audit SSH probe refresh failed: %v", err)
+			}
+			sshRefreshDue = time.Time{}
+		}
+		reader.SetDeadline(now.Add(readPollInterval))
 		record, err := reader.Read()
 		if err != nil {
 			if errors.Is(err, os.ErrDeadlineExceeded) {
-				if aggregator != nil {
-					if err := aggregator.flushCompleted(output, time.Now()); err != nil {
+				if sshCommands != nil {
+					if err := writeSSHCommandRecords(output,
+						sshCommands.flushExpired(time.Now(), false)); err != nil {
 						return err
 					}
 				}
 				continue
 			}
 			if errors.Is(err, ringbuf.ErrClosed) {
-				if aggregator != nil {
-					return aggregator.flushAll(output)
+				if sshCommands != nil {
+					if flushErr := writeSSHCommandRecords(output, sshCommands.flushExpired(time.Now(), true)); flushErr != nil {
+						return flushErr
+					}
 				}
 				return nil
 			}
@@ -239,14 +404,30 @@ func run(ctx context.Context, raw Config, logger *log.Logger, ready chan<- error
 			logger.Printf("security_audit discarded malformed event: %v", err)
 			continue
 		}
-		if aggregator != nil {
-			if fileRecord, ok := decoded.(fileIORecord); ok {
-				aggregator.add(fileRecord)
-				if err := aggregator.flushCompleted(output, time.Now()); err != nil {
-					return err
-				}
+		if _, ok := decoded.(aggregateFileRecord); ok && kernelAggregates != nil {
+			kernelAggregates.acknowledge()
+		}
+		switch sshRecord := decoded.(type) {
+		case sshControlRecord:
+			if sshTracker == nil {
 				continue
 			}
+			if sshRecord.eventType == eventSSHSessionExit {
+				if err := writeSSHCommandRecords(output, sshCommands.remove(sshRecord.subjectPID)); err != nil {
+					return err
+				}
+				sshTracker.remove(sshRecord.subjectPID)
+			} else if sshRefreshDue.IsZero() {
+				sshRefreshDue = time.Now().Add(50 * time.Millisecond)
+			}
+			continue
+		case sshCommandChunk:
+			if sshCommands != nil {
+				if err := writeSSHCommandRecords(output, sshCommands.add(sshRecord)); err != nil {
+					return err
+				}
+			}
+			continue
 		}
 		if err := writeRecord(output, decoded); err != nil {
 			return fmt.Errorf("write audit event: %w", err)
@@ -402,6 +583,28 @@ func attachAuditPrograms(loaded *loadedAuditObjects, modules moduleSet, pidScope
 			return nil, err
 		}
 	}
+	if modules.enabled(moduleSSH) {
+		sshPrograms := []struct {
+			hook      string
+			program   string
+			operation func(*ebpf.Program) (link.Link, error)
+		}{
+			{"raw_tracepoint/sched_process_fork", "handle_ssh_process_fork", func(program *ebpf.Program) (link.Link, error) {
+				return link.AttachRawTracepoint(link.RawTracepointOptions{Name: "sched_process_fork", Program: program})
+			}},
+			{"tracepoint/sched/sched_process_exit", "handle_ssh_process_exit", func(program *ebpf.Program) (link.Link, error) {
+				return link.Tracepoint("sched", "sched_process_exit", program, nil)
+			}},
+			{"tracepoint/sched/sched_process_exec", "handle_ssh_process_exec", func(program *ebpf.Program) (link.Link, error) {
+				return link.Tracepoint("sched", "sched_process_exec", program, nil)
+			}},
+		}
+		for _, item := range sshPrograms {
+			if err := attach(item.hook, item.program, item.operation); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if modules.enabled(moduleNetwork) {
 		var err error
 		switch profile.networkBackend {
@@ -522,6 +725,19 @@ func closeLinks(links []link.Link) {
 	}
 }
 
+// writeSSHCommandRecords writes complete or explicitly incomplete command records as JSONL.
+func writeSSHCommandRecords(output io.Writer, records []*sshCommandRecord) error {
+	for _, record := range records {
+		if record == nil {
+			continue
+		}
+		if err := writeRecord(output, record); err != nil {
+			return fmt.Errorf("write SSH command event: %w", err)
+		}
+	}
+	return nil
+}
+
 // logStats reports kernel health counters through node_exporter's logger without contaminating JSONL stdout.
 func logStats(logger *log.Logger, statsMap *ebpf.Map) {
 	possibleCPUs, err := ebpf.PossibleCPU()
@@ -541,6 +757,9 @@ func logStats(logger *log.Logger, statsMap *ebpf.Map) {
 			values[index] += value
 		}
 	}
-	logger.Printf("security_audit stats: process_emitted=%d inet_csk_accept_emitted=%d file_open_emitted=%d file_read_emitted=%d file_write_emitted=%d file_close_emitted=%d unlink_emitted=%d signal_send_emitted=%d exec_argv_truncated=%d filtered=%d ringbuf_dropped=%d",
-		values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8], values[9], values[10])
+	parts := make([]string, len(statNames))
+	for index, name := range statNames {
+		parts[index] = fmt.Sprintf("%s=%d", name, values[index])
+	}
+	logger.Printf("security_audit stats: %s", strings.Join(parts, " "))
 }

@@ -58,5 +58,16 @@
         "collect_shadow":true,
         "collect_sudo":true
     },
+    "ebpf":{
+        "enable":true,
+        "pids":"",
+        "modules":"proc,network,ssh",
+        "output":"./logs/ebpf_collector.log",
+        "outputMaxSize":"1GB",
+        "ringbufSize":"64MB",
+        "statsInterval":"10s",
+        "fileRWMode":"raw",
+        "fileRWAggregateInterval":"5s"
+    },
     "module":["filebeat","node_exporter","hadoop_exporter","switch_exporter","firewall_exporter","gpu_exporter","npu_exporter"]
 }

@@ -21,8 +21,8 @@ func TestWriteRecordProducesOneJSONLine(t *testing.T) {
 	}
 }
 
-// TestRotatingOutputUsesDatedPrivateShard verifies the configured path is a naming template.
-func TestRotatingOutputUsesDatedPrivateShard(t *testing.T) {
+// TestRotatingOutputUsesDatedReadableShard verifies the shard name and read permissions.
+func TestRotatingOutputUsesDatedReadableShard(t *testing.T) {
 	directory := t.TempDir()
 	clock := fixedOutputClock(2026, time.September, 17)
 	writer, err := newRotatingOutput(filepath.Join(directory, "audit.jsonl"), 1024, clock)
@@ -38,11 +38,33 @@ func TestRotatingOutputUsesDatedPrivateShard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stat(%q) error = %v", path, err)
 	}
-	if got := info.Mode().Perm(); got != 0o600 {
-		t.Fatalf("permissions = %o, want 600", got)
+	if got := info.Mode().Perm(); got != 0o644 {
+		t.Fatalf("permissions = %o, want 644", got)
 	}
 	if _, err := os.Stat(filepath.Join(directory, "audit.jsonl")); !os.IsNotExist(err) {
 		t.Fatalf("undated output exists or returned unexpected error: %v", err)
+	}
+}
+
+// TestRotatingOutputUsesEBPFFallbackTemplate verifies the config fallback name keeps date and shard rotation.
+func TestRotatingOutputUsesEBPFFallbackTemplate(t *testing.T) {
+	directory := t.TempDir()
+	clock := fixedOutputClock(2026, time.September, 23)
+	writer, err := newRotatingOutput(filepath.Join(directory, "ebpf-collector.log"), 1024, clock)
+	if err != nil {
+		t.Fatalf("newRotatingOutput() error = %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	path := filepath.Join(directory, "ebpf-collector-2026-09-23-01.log")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("Stat(%q) error = %v", path, err)
+	}
+	if got := info.Mode().Perm(); got != 0o644 {
+		t.Fatalf("permissions = %o, want 644", got)
 	}
 }
 
@@ -107,6 +129,11 @@ func TestRotatingOutputResumesLatestShard(t *testing.T) {
 		t.Fatalf("first Close() error = %v", err)
 	}
 
+	// Simulate an existing shard created by an earlier version.
+	resumedPath := filepath.Join(directory, "audit-2026-09-17-01.jsonl")
+	if err := os.Chmod(resumedPath, 0o600); err != nil {
+		t.Fatalf("Chmod(%q) error = %v", resumedPath, err)
+	}
 	second, err := newRotatingOutput(path, 6, clock)
 	if err != nil {
 		t.Fatalf("second newRotatingOutput() error = %v", err)
@@ -116,6 +143,13 @@ func TestRotatingOutputResumesLatestShard(t *testing.T) {
 	}
 	if err := second.Close(); err != nil {
 		t.Fatalf("second Close() error = %v", err)
+	}
+	info, err := os.Stat(resumedPath)
+	if err != nil {
+		t.Fatalf("Stat(%q) error = %v", resumedPath, err)
+	}
+	if got := info.Mode().Perm(); got != 0o644 {
+		t.Fatalf("resumed shard permissions = %o, want 644", got)
 	}
 
 	third, err := newRotatingOutput(path, 6, clock)

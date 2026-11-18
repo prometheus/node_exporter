@@ -55,6 +55,20 @@ type compatibilityProfile struct {
 	fileBackend         fileBackend
 	networkBackend      networkBackend
 	inetABI             inetCSKAcceptABI
+	bashBoundedLoop     bool
+}
+
+const (
+	bashHelperReturnProgram  = "handle_bash_parse_return"
+	bashBoundedReturnProgram = "handle_bash_parse_return_bounded"
+)
+
+// bashReturnProgram selects the Bash return probe for the kernel's loop capability.
+func (profile compatibilityProfile) bashReturnProgram() string {
+	if profile.bashBoundedLoop {
+		return bashBoundedReturnProgram
+	}
+	return bashHelperReturnProgram
 }
 
 // chooseCompatibility is the policy seam exercised by the architecture/version matrix tests.

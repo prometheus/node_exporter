@@ -42,6 +42,7 @@ require (
 	github.com/prometheus/procfs v0.11.1
 	github.com/safchain/ethtool v0.3.0
 	go.uber.org/zap v1.27.0
+	golang.org/x/arch v0.11.0
 	golang.org/x/crypto v0.37.0
 	golang.org/x/exp v0.0.0-20250305212735-054e65f0b394
 	golang.org/x/net v0.38.0

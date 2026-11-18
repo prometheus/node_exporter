@@ -11,6 +11,7 @@ import (
 
 // processSnapshot is the userspace view used to seed kernel process state.
 type processSnapshot struct {
+	startTicks uint64
 	pid        uint32
 	ppid       uint32
 	uid        uint32
@@ -71,9 +72,14 @@ func readProcessSnapshot(procRoot string, pid uint32) (processSnapshot, error) {
 	if statusContent, readErr := os.ReadFile(filepath.Join(base, "status")); readErr == nil {
 		uid, gid = parseStatusIdentity(string(statusContent))
 	}
+	var startTicks uint64
+	if len(remainder) > 19 {
+		startTicks, _ = strconv.ParseUint(remainder[19], 10, 64)
+	}
 	executable, _ := os.Readlink(filepath.Join(base, "exe"))
 	return processSnapshot{
 		pid:        pid,
+		startTicks: startTicks,
 		ppid:       uint32(ppidValue),
 		uid:        uid,
 		gid:        gid,

@@ -96,6 +96,19 @@ func TestEmbeddedBPFObjectShape(t *testing.T) {
 		"handle_process_fork":                  "raw_tracepoint/sched_process_fork",
 		"handle_process_exec":                  "tracepoint/sched/sched_process_exec",
 		"handle_process_exit":                  "tracepoint/sched/sched_process_exit",
+		"handle_ssh_process_fork":              "raw_tracepoint/sched_process_fork",
+		"handle_ssh_process_exit":              "tracepoint/sched/sched_process_exit",
+		"handle_ssh_process_exec":              "tracepoint/sched/sched_process_exec",
+		"handle_ssh_connection":                "uretprobe/ssh_packet_get_connection_in",
+		"handle_ssh_remote_ip":                 "uretprobe/ssh_remote_ipaddr",
+		"handle_ssh_remote_port":               "uretprobe/ssh_remote_port",
+		"handle_ssh_user":                      "uprobe/do_setusercontext",
+		"handle_ssh_child":                     "uprobe/do_child",
+		"handle_bash_parse_enter":              "uprobe/read_command",
+		"handle_bash_parse_return":             "uretprobe/read_command",
+		"handle_bash_parse_return_bounded":     "uretprobe/read_command",
+		"handle_zsh_parse_enter":               "uprobe/parse_event",
+		"handle_zsh_parse_return":              "uretprobe/parse_event",
 		"handle_inet_csk_accept_v2":            "fexit/inet_csk_accept",
 		"handle_inet_csk_accept_v4":            "fexit/inet_csk_accept",
 		"handle_inet_csk_accept_kretprobe":     "kretprobe/inet_csk_accept",
@@ -134,6 +147,7 @@ func TestEmbeddedBPFObjectShape(t *testing.T) {
 		"handle_vfs_readv_exit_kretprobe":      "kretprobe/vfs_readv",
 		"handle_vfs_writev_enter_kprobe":       "kprobe/vfs_writev",
 		"handle_vfs_writev_exit_kretprobe":     "kretprobe/vfs_writev",
+		"handle_file_aggregate_flush":          "socket/file_aggregate_flush",
 	}
 	if len(spec.Programs) != len(wantedPrograms) {
 		t.Fatalf("program count = %d, want %d", len(spec.Programs), len(wantedPrograms))
@@ -149,17 +163,21 @@ func TestEmbeddedBPFObjectShape(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"events", "process_contexts", "allowed_pids", "config_map", "stats",
-		"pending_execs", "pending_syscalls", "pending_reads", "pending_writes", "syscall_scratch", "io_scratch"} {
+		"pending_execs", "pending_syscalls", "pending_reads", "pending_writes", "syscall_scratch", "io_scratch",
+		"ssh_sessions", "ssh_shells", "ssh_input_calls", "ssh_command_scratch",
+		"file_aggregates", "file_aggregate_control_map", "file_aggregate_scratch"} {
 		if spec.Maps[name] == nil {
 			t.Errorf("missing BPF map %q", name)
 		}
 	}
 	wireSizes := map[string]int{
-		"process_event": binary.Size(wireProcessEvent{}),
-		"exec_event":    binary.Size(wireExecEvent{}),
-		"network_event": binary.Size(wireNetworkEvent{}),
-		"file_event":    binary.Size(wireFileEvent{}),
-		"signal_event":  binary.Size(wireSignalEvent{}),
+		"process_event":        binary.Size(wireProcessEvent{}),
+		"exec_event":           binary.Size(wireExecEvent{}),
+		"network_event":        binary.Size(wireNetworkEvent{}),
+		"file_event":           binary.Size(wireFileEvent{}),
+		"file_aggregate_event": binary.Size(wireFileAggregateEvent{}),
+		"signal_event":         binary.Size(wireSignalEvent{}),
+		"ssh_control_event":    binary.Size(wireSSHControlEvent{}),
 	}
 	for name, wireSize := range wireSizes {
 		var kernelType *btf.Struct
@@ -174,8 +192,15 @@ func TestEmbeddedBPFObjectShape(t *testing.T) {
 	if err := spec.Types.TypeByName("runtime_config", &runtimeConfigType); err != nil {
 		t.Fatalf("missing BTF type runtime_config: %v", err)
 	}
-	// Two u32 fields plus twelve s32 syscall IDs form the cross-architecture 56-byte wire ABI.
+	// Two u32 fields and twelve syscall IDs form the shared 56-byte ABI.
 	if runtimeConfigType.Size != 56 {
 		t.Fatalf("runtime_config BTF size = %d, want 56", runtimeConfigType.Size)
+	}
+	var sshCommandType *btf.Struct
+	if err := spec.Types.TypeByName("ssh_command_event", &sshCommandType); err != nil {
+		t.Fatalf("missing BTF type ssh_command_event: %v", err)
+	}
+	if want := binary.Size(wireSSHCommandPrefix{}) + 4096; int(sshCommandType.Size) != want {
+		t.Fatalf("ssh_command_event BTF size = %d, want %d", sshCommandType.Size, want)
 	}
 }

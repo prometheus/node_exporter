@@ -32,6 +32,12 @@ struct user_pt_regs {
 #define IPPROTO_TCP_VALUE 6
 #define AT_REMOVEDIR_VALUE 0x200
 #define MAX_ERRNO_VALUE 4095
+// Commands are copied in bounded chunks; each logical input is capped at 64 KiB.
+#define SSH_CHUNK_BYTES 4096
+#define SSH_COMMAND_BYTES 65536
+#define SSH_CHUNK_LAST 1
+#define SSH_CHUNK_TRUNCATED 2
+#define SSH_CHUNK_READ_FAILED 4
 
 struct proto_accept_arg;
 
@@ -47,6 +53,13 @@ enum audit_event_type {
     EVENT_FILE_UNLINK = 9,
     EVENT_DIRECTORY_REMOVE = 10,
     EVENT_SIGNAL_SEND = 11,
+    EVENT_SSH_SESSION_REFRESH = 12,
+    EVENT_SSH_COMMAND = 13,
+    EVENT_SSH_SESSION_EXIT = 14,
+    EVENT_SSH_EXEC = 16,
+    EVENT_FILE_READ_AGGREGATE = 17,
+    EVENT_FILE_WRITE_AGGREGATE = 18,
+
 };
 
 enum audit_stat_index {
@@ -61,7 +74,17 @@ enum audit_stat_index {
     STAT_EXEC_ARGV_TRUNCATED = 8,
     STAT_FILTERED = 9,
     STAT_RINGBUF_DROPPED = 10,
-    STAT_MAX = 11,
+    STAT_SSH_COMMAND_EMITTED = 11,
+    STAT_SSH_COMMAND_BYTES = 12,
+    STAT_SSH_COMMAND_TRUNCATED = 13,
+    STAT_SSH_READ_FAILED = 14,
+    STAT_SSH_PARSE_READ_FAILED = 15,
+    STAT_SSH_PARSE_LIMIT = 16,
+    STAT_SSH_PARSE_UNSUPPORTED = 17,
+    STAT_FILE_IO_AGGREGATED = 18,
+    STAT_FILE_AGGREGATE_DROPPED = 19,
+    STAT_FILE_AGGREGATE_DEFERRED = 20,
+    STAT_MAX = 21,
 };
 
 // audit_module_flag is the kernel half of Go's moduleSet interface. These values are persisted in
@@ -71,6 +94,7 @@ enum audit_module_flag {
     MODULE_FILE = 1U << 1,
     MODULE_NETWORK = 1U << 2,
     MODULE_OPS = 1U << 3,
+    MODULE_SSH = 1U << 4, // 与 Go 的 moduleSSH 位值一致，独立控制 SSH 探针。
 };
 
 enum syscall_slot {
@@ -202,6 +226,43 @@ struct file_event {
     char path[PATH_LEN];
 };
 
+// Aggregate keys preserve the existing PID/file/direction/window semantics.
+struct file_aggregate_key {
+    __u64 window_start_ns, device, inode;
+    __u32 pid, event_type;
+};
+
+struct file_aggregate_event {
+    struct audit_event_header header;
+    __u64 window_start_ns, window_end_ns;
+    __u64 device, inode, operations, bytes;
+    __u32 path_offset;
+    __u8 path_resolved;
+    __u8 reserved[3];
+    char path[PATH_LEN];
+};
+
+struct file_aggregate_value {
+    __u64 writers;
+    struct file_aggregate_event event;
+};
+
+struct file_aggregate_control {
+    __u64 min_window_ns;
+    __u64 last_request_id;
+    __u32 last_result;
+    __u32 reserved;
+};
+
+struct file_aggregate_request {
+    struct file_aggregate_key key;
+    __u64 request_id;
+};
+
+const struct file_aggregate_request *unused_file_aggregate_request __attribute__((unused));
+const volatile __u64 file_aggregate_interval_ns = 0;
+const volatile __u64 file_aggregate_wall_offset_ns = 0;
+
 struct signal_event {
     struct audit_event_header header;
     __s64 target;
@@ -214,6 +275,68 @@ struct signal_event {
     __u32 target_kind;
     __u8 success;
     __u8 reserved[7];
+};
+
+// Process lifecycle notifications let userspace refresh and clean SSH metadata.
+struct ssh_control_event {
+    struct audit_event_header header;
+    __u32 subject_pid; // 新建或退出的 sshd 子进程 PID。
+    __u32 parent_pid;  // 对应的上层 sshd 进程 PID。
+};
+
+// The only userspace ABI read directly is Linux LP64 struct passwd (name and uid).
+// No OpenSSH-private struct offsets are embedded in the collector.
+struct ssh_session {
+    __u64 start_ticks;
+    __u64 session_start_ticks;
+    __u64 socket_inode;
+    __u64 netns;
+    __u32 sshd_pid;
+    __s32 socket_fd;
+    __u32 session_pid;
+    __u32 login_uid;
+    __u32 remote_port;
+    __u32 have_user;
+    char username[64];
+    char remote_ip[48];
+};
+
+struct ssh_command_event {
+    struct audit_event_header header;
+    struct ssh_session session;
+    __u64 command_id;
+    __u32 source;
+    __u32 chunk_index;
+    __u32 captured_bytes;
+    __u32 flags;
+    char data[SSH_CHUNK_BYTES];
+};
+
+struct ssh_binary_key {
+    __u64 device;
+    __u64 inode;
+};
+
+// Offsets supplied from kernel or module BTF; zero enabled means Btrfs identity is unavailable.
+struct ssh_btrfs_layout {
+    __u32 enabled;
+    __u32 vfs_inode_offset;
+    __u32 root_offset;
+    __u32 anon_dev_offset;
+};
+
+const volatile struct ssh_btrfs_layout ssh_btrfs_offsets = {};
+#define SSH_BTRFS_SUPER_MAGIC 0x9123683EUL
+
+struct ssh_parser_profile {
+    __u64 entry, caller, interactive, sourcelevel, result;
+    __u32 source, reserved;
+};
+
+struct ssh_input_call {
+    __u64 caller, result;
+    __u32 source;
+    __u32 reserved;
 };
 
 struct exec_pending {
@@ -268,6 +391,9 @@ const struct exec_event *unused_exec_event __attribute__((unused));
 const struct network_event *unused_network_event __attribute__((unused));
 const struct file_event *unused_file_event __attribute__((unused));
 const struct signal_event *unused_signal_event __attribute__((unused));
+const struct ssh_control_event *unused_ssh_control_event __attribute__((unused));
+const struct ssh_command_event *unused_ssh_command_event __attribute__((unused));
+const struct ssh_session *unused_ssh_session __attribute__((unused));
 const struct process_context *unused_process_context __attribute__((unused));
 const struct runtime_config *unused_runtime_config __attribute__((unused));
 const struct exec_pending empty_exec_pending = {};
@@ -347,6 +473,56 @@ struct {
     __type(value, struct io_pending);
 } io_scratch SEC(".maps");
 
+// Every SSH descendant has a generation-checked identity, independent of proc/network modules.
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 16384);
+    __type(key, __u32);
+    __type(value, struct ssh_session);
+} ssh_sessions SEC(".maps");
+
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 1024);
+    __type(key, struct ssh_binary_key);
+    __type(value, struct ssh_parser_profile);
+} ssh_shells SEC(".maps");
+
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    __uint(max_entries, 16384);
+    __type(key, __u64);
+    __type(value, struct ssh_input_call);
+} ssh_input_calls SEC(".maps");
+
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct ssh_command_event);
+} ssh_command_scratch SEC(".maps");
+
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 16384);
+    __type(key, struct file_aggregate_key);
+    __type(value, struct file_aggregate_value);
+} file_aggregates SEC(".maps");
+
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct file_aggregate_control);
+} file_aggregate_control_map SEC(".maps");
+
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct file_aggregate_value);
+} file_aggregate_scratch SEC(".maps");
+
 char __license[] SEC("license") = "Dual MIT/GPL";
 
 // increment_stat records collector health without blocking the observed process.
@@ -355,6 +531,14 @@ static __always_inline void increment_stat(__u32 index)
     __u64 *value = bpf_map_lookup_elem(&stats, &index);
     if (value)
         __sync_fetch_and_add(value, 1);
+}
+
+// increment_stat_by records byte counters while keeping the hot path lock-free per CPU.
+static __always_inline void increment_stat_by(__u32 index, __u64 amount)
+{
+    __u64 *value = bpf_map_lookup_elem(&stats, &index);
+    if (value)
+        __sync_fetch_and_add(value, amount);
 }
 
 // runtime_configuration returns the single userspace-populated runtime configuration.
@@ -890,6 +1074,131 @@ int BPF_PROG(handle_security_file_permission, struct file *file, int mask)
     return 0;
 }
 
+// aggregate_file_io merges positive-byte operations before allocating any ringbuf space.
+// XADD is available on 5.10; tracing programs cannot rely on bpf_spin_lock or newer atomic opcodes.
+static __noinline int aggregate_file_io(struct io_pending *pending, __u32 event_type, __u64 bytes)
+{
+    __u32 zero = 0;
+    struct file_aggregate_control *control = bpf_map_lookup_elem(&file_aggregate_control_map, &zero);
+    struct file_aggregate_value *scratch, *value;
+    struct file_aggregate_key key = {};
+    __u64 interval = file_aggregate_interval_ns;
+    if (!control || !interval)
+        return 0;
+    key.pid = bpf_get_current_pid_tgid() >> 32;
+    key.device = pending->device;
+    key.inode = pending->inode;
+    key.event_type = event_type == EVENT_FILE_READ ? EVENT_FILE_READ_AGGREGATE : EVENT_FILE_WRITE_AGGREGATE;
+#pragma unroll
+    for (int attempt = 0; attempt < 4; attempt++) {
+        __u64 now = bpf_ktime_get_boot_ns() + file_aggregate_wall_offset_ns;
+        __u64 minimum = *(volatile __u64 *)&control->min_window_ns;
+        if (minimum == ~0ULL)
+            return 0; // Producer links were detached for graceful shutdown.
+        key.window_start_ns = now - now % interval;
+        if (key.window_start_ns < minimum)
+            key.window_start_ns = minimum;
+        value = bpf_map_lookup_elem(&file_aggregates, &key);
+        if (!value) {
+            scratch = bpf_map_lookup_elem(&file_aggregate_scratch, &zero);
+            if (!scratch)
+                goto lost;
+            __builtin_memset(scratch, 0, sizeof(*scratch));
+            fill_header(&scratch->event.header, key.event_type);
+            scratch->event.window_start_ns = key.window_start_ns;
+            scratch->event.window_end_ns = key.window_start_ns + interval;
+            scratch->event.device = key.device;
+            scratch->event.inode = key.inode;
+            scratch->event.path_offset = pending->path_offset;
+            scratch->event.path_resolved = pending->path_resolved;
+            __builtin_memcpy(scratch->event.path, pending->path, sizeof(scratch->event.path));
+            bpf_map_update_elem(&file_aggregates, &key, scratch, BPF_NOEXIST);
+            value = bpf_map_lookup_elem(&file_aggregates, &key);
+            if (!value)
+                goto lost;
+        }
+        // Register the writer BEFORE checking the seal. A closed window can only be
+        // exported when writers == 0; late holders must retry in the new window.
+        __sync_fetch_and_add(&value->writers, 1);
+        if (key.window_start_ns < *(volatile __u64 *)&control->min_window_ns) {
+            __sync_fetch_and_add(&value->writers, -1);
+            continue;
+        }
+        __sync_fetch_and_add(&value->event.operations, 1);
+        __sync_fetch_and_add(&value->event.bytes, bytes);
+        __sync_fetch_and_add(&value->writers, -1);
+        increment_stat(STAT_FILE_IO_AGGREGATED);
+        return 0;
+    }
+ lost:
+    increment_stat(STAT_FILE_AGGREGATE_DROPPED);
+    return 0;
+}
+
+// flush_file_aggregate_once exports only a sealed, quiescent window. Ring pressure
+// leaves the map entry intact for retry, rather than losing or resetting its counters.
+static __always_inline int flush_file_aggregate_once(struct file_aggregate_request *request,
+                                                     struct file_aggregate_control *control)
+{
+    struct file_aggregate_value *value;
+    if (request->key.window_start_ns >= *(volatile __u64 *)&control->min_window_ns)
+        return 1;
+    value = bpf_map_lookup_elem(&file_aggregates, &request->key);
+    if (!value)
+        return 2;
+    // A 5.10-compatible atomic RMW synchronizes with producers before the quiescence check.
+    __u64 barrier_zero = 0;
+    // Prevent LLVM replacing ADD 0 with atomic OR 0 (which requires Linux >= 5.12).
+    asm volatile("" : "+r"(barrier_zero));
+    __sync_fetch_and_add(&value->writers, barrier_zero);
+    if (*(volatile __u64 *)&value->writers)
+        return 1;
+    if (!value->event.operations) {
+        bpf_map_delete_elem(&file_aggregates, &request->key);
+        return 2;
+    }
+    if (bpf_ringbuf_output(&events, &value->event, sizeof(value->event), 0)) {
+        increment_stat(STAT_FILE_AGGREGATE_DEFERRED);
+        return 1;
+    }
+    increment_stat(request->key.event_type == EVENT_FILE_READ_AGGREGATE ?
+                   STAT_FILE_READ_EMITTED : STAT_FILE_WRITE_EMITTED);
+    bpf_map_delete_elem(&file_aggregates, &request->key);
+    return 0;
+}
+
+// Userspace schedules this program with BPF_PROG_TEST_RUN, supported on socket
+// filters on 5.10. No network attachment is made and no per-I/O userspace request is needed.
+SEC("socket/file_aggregate_flush")
+int handle_file_aggregate_flush(struct __sk_buff *skb)
+{
+    struct file_aggregate_request request = {};
+    __u32 zero = 0;
+    struct file_aggregate_control *control = bpf_map_lookup_elem(&file_aggregate_control_map, &zero);
+    int result;
+    if (!control || bpf_skb_load_bytes(skb, 0, &request, sizeof(request)))
+        return 3;
+    // Test-run may retry after EINTR. The request token makes export idempotent.
+    if (request.request_id && control->last_request_id == request.request_id)
+        return control->last_result;
+    if (!request.key.event_type) {
+        // Publish the seal with a real 64-bit atomic store-equivalent. A userspace
+        // map-value memcpy could tear a changing timestamp on another CPU.
+        __u64 previous = *(volatile __u64 *)&control->min_window_ns;
+        if (request.key.window_start_ns >= previous) {
+            __u64 delta = request.key.window_start_ns - previous;
+            asm volatile("" : "+r"(delta));
+            __sync_fetch_and_add(&control->min_window_ns, delta);
+        }
+        result = 2;
+    } else {
+        result = flush_file_aggregate_once(&request, control);
+    }
+    control->last_result = result;
+    control->last_request_id = request.request_id;
+    return result;
+}
+
 // finish_io emits only completed positive-byte reads and writes.
 static __always_inline int finish_io(void *map, __u32 event_type, long result)
 {
@@ -899,6 +1208,11 @@ static __always_inline int finish_io(void *map, __u32 event_type, long result)
     if (!pending)
         return 0;
     if (result <= 0) {
+        bpf_map_delete_elem(map, &key);
+        return 0;
+    }
+    if (file_aggregate_interval_ns) {
+        aggregate_file_io(pending, event_type, (__u64)result);
         bpf_map_delete_elem(map, &key);
         return 0;
     }
@@ -1299,8 +1613,784 @@ int handle_process_exit(struct trace_event_raw_sched_process_template *ctx)
     return 0;
 }
 
-// emit_inet_csk_accept is deliberately independent of the inet_csk_accept arguments. Linux
-// 5.10-6.9 expose a four-argument function while Linux 6.10+ uses proto_accept_arg; all supported
+// ssh_start_ticks matches /proc stat's USER_HZ=100 starttime on supported Linux ABIs.
+static __always_inline __u64 ssh_start_ticks(struct task_struct *task)
+{
+    return BPF_CORE_READ(task, start_boottime) / 10000000ULL;
+}
+
+// current_ssh_session rejects stale PID entries before reading or emitting any input.
+static __always_inline struct ssh_session *current_ssh_session(void)
+{
+    __u32 pid = bpf_get_current_pid_tgid() >> 32;
+    struct ssh_session *session = bpf_map_lookup_elem(&ssh_sessions, &pid);
+    struct task_struct *task = (void *)bpf_get_current_task();
+    if (!module_enabled(MODULE_SSH) || !session ||
+        session->start_ticks != ssh_start_ticks(task))
+        return NULL;
+    return session;
+}
+
+// ensure_ssh_session is called only by probes attached to an OpenSSH server executable.
+static __always_inline struct ssh_session *ensure_ssh_session(void)
+{
+    __u32 pid = bpf_get_current_pid_tgid() >> 32;
+    struct task_struct *task = (void *)bpf_get_current_task();
+    struct ssh_session *session;
+    struct ssh_session initial = {};
+    if (!module_enabled(MODULE_SSH) || !pid_allowed(pid))
+        return NULL;
+    session = current_ssh_session();
+    if (session)
+        return session;
+    initial.start_ticks = ssh_start_ticks(task);
+    initial.sshd_pid = pid;
+    initial.socket_fd = -1;
+    bpf_map_update_elem(&ssh_sessions, &pid, &initial, BPF_ANY);
+    return bpf_map_lookup_elem(&ssh_sessions, &pid);
+}
+
+// emit_ssh_control_event requests rescan/cleanup without exposing terminal contents.
+static __always_inline void emit_ssh_control_event(__u32 type, __u32 pid, __u32 parent)
+{
+    struct ssh_control_event *event = reserve_ring_event(sizeof(*event));
+    if (!event)
+        return;
+    fill_header(&event->header, type);
+    event->subject_pid = pid;
+    event->parent_pid = parent;
+    bpf_ringbuf_submit(event, 0);
+}
+
+// handle_ssh_process_fork propagates connection metadata before a child can execute a command.
+SEC("raw_tracepoint/sched_process_fork")
+int handle_ssh_process_fork(struct bpf_raw_tracepoint_args *ctx)
+{
+    struct task_struct *parent = (void *)ctx->args[0];
+    struct task_struct *child = (void *)ctx->args[1];
+    __u32 ppid = BPF_CORE_READ(parent, tgid);
+    __u32 pid = BPF_CORE_READ(child, tgid);
+    struct ssh_session *existing;
+    struct ssh_session inherited;
+    if (!module_enabled(MODULE_SSH) || pid == ppid || !pid_allowed(ppid))
+        return 0;
+    existing = bpf_map_lookup_elem(&ssh_sessions, &ppid);
+    if (!existing || existing->start_ticks != ssh_start_ticks(parent))
+        return 0;
+    inherited = *existing;
+    inherited.start_ticks = ssh_start_ticks(child);
+    bpf_map_update_elem(&ssh_sessions, &pid, &inherited, BPF_ANY);
+    emit_ssh_control_event(EVENT_SSH_SESSION_REFRESH, pid, ppid);
+    return 0;
+}
+
+// handle_ssh_process_exit removes generation-bound process and thread state.
+SEC("tracepoint/sched/sched_process_exit")
+int handle_ssh_process_exit(struct trace_event_raw_sched_process_template *ctx)
+{
+    __u64 thread = bpf_get_current_pid_tgid();
+    __u32 pid = thread >> 32;
+    bpf_map_delete_elem(&ssh_input_calls, &thread);
+    if (current_ssh_session() && (__u32)thread == pid) {
+        emit_ssh_control_event(EVENT_SSH_SESSION_EXIT, pid, 0);
+        bpf_map_delete_elem(&ssh_sessions, &pid);
+    }
+    return 0;
+}
+
+// ssh_shell_type matches the shell's stat identity, not its process title or shared library.
+static __always_inline struct ssh_parser_profile *ssh_shell_profile(void)
+{
+    struct task_struct *task = (void *)bpf_get_current_task();
+    struct file *executable = BPF_CORE_READ(task, mm, exe_file);
+    struct ssh_binary_key key = {};
+    struct inode *inode;
+    struct super_block *sb;
+
+    if (!executable)
+        return 0;
+    inode = BPF_CORE_READ(executable, f_inode);
+    if (!inode)
+        return 0;
+    sb = BPF_CORE_READ(inode, i_sb);
+    if (!sb)
+        return 0;
+    key.inode = BPF_CORE_READ(inode, i_ino);
+    if (BPF_CORE_READ(sb, s_magic) == SSH_BTRFS_SUPER_MAGIC) {
+        void *root = NULL;
+        __u32 anon_dev = 0;
+        unsigned long private_inode;
+
+        // Btrfs stat uses the subvolume device; the superblock number can alias other subvolumes.
+        if (!ssh_btrfs_offsets.enabled)
+            return 0;
+        private_inode = (unsigned long)inode - ssh_btrfs_offsets.vfs_inode_offset;
+        if (bpf_probe_read_kernel(&root, sizeof(root),
+                                  (void *)(private_inode + ssh_btrfs_offsets.root_offset)) ||
+            !root || bpf_probe_read_kernel(&anon_dev, sizeof(anon_dev),
+                                          (char *)root + ssh_btrfs_offsets.anon_dev_offset) ||
+            !anon_dev)
+            return 0;
+        key.device = anon_dev;
+    } else {
+        key.device = BPF_CORE_READ(sb, s_dev);
+    }
+    return bpf_map_lookup_elem(&ssh_shells, &key);
+}
+
+// emit_ssh_command copies user memory immediately, with a final marker for loss detection.
+static __noinline int emit_ssh_command(const char *text, __u32 source, __u32 type)
+{
+    __u32 zero = 0;
+    struct ssh_session *session = current_ssh_session();
+    struct ssh_command_event *event;
+    __u64 id = bpf_ktime_get_boot_ns();
+    __u32 offset = 0;
+    if (!session || (!text && type == EVENT_SSH_COMMAND))
+        return 0;
+    event = bpf_map_lookup_elem(&ssh_command_scratch, &zero);
+    if (!event)
+        return 0;
+    __builtin_memset(event, 0, __builtin_offsetof(struct ssh_command_event, data));
+    fill_header(&event->header, type);
+    event->session = *session;
+    event->command_id = id;
+    event->source = source;
+    if (type == EVENT_SSH_EXEC) {
+        event->flags = SSH_CHUNK_LAST;
+        if (bpf_ringbuf_output(&events, event, __builtin_offsetof(struct ssh_command_event, data), 0))
+            increment_stat(STAT_RINGBUF_DROPPED);
+        return 0;
+    }
+    // 17 reads cover 64 KiB because each string read reserves a byte for NUL.
+    for (__u32 index = 0; index < 17; index++) {
+        if (offset > SSH_COMMAND_BYTES)
+            return 0;
+        __u32 remaining = SSH_COMMAND_BYTES - offset;
+        __u32 size = remaining + 1;
+        __u32 captured = 0;
+        if (size > SSH_CHUNK_BYTES)
+            size = SSH_CHUNK_BYTES;
+        long copied = bpf_probe_read_user_str(event->data, size, text + offset);
+        event->chunk_index = index;
+        event->flags = 0;
+        event->captured_bytes = 0;
+        if (copied <= 0 || copied > size || copied > SSH_CHUNK_BYTES) {
+            event->flags = SSH_CHUNK_LAST | SSH_CHUNK_READ_FAILED;
+            increment_stat(STAT_SSH_READ_FAILED);
+        } else {
+            captured = (__u32)(copied - 1);
+            event->captured_bytes = captured;
+            offset += captured;
+            if (copied < size)
+                event->flags = SSH_CHUNK_LAST;
+            else if (offset == SSH_COMMAND_BYTES) {
+                char next = 0;
+                event->flags = SSH_CHUNK_LAST;
+                if (bpf_probe_read_user(&next, 1, text + offset))
+                    event->flags |= SSH_CHUNK_READ_FAILED;
+                else if (next) {
+                    event->flags |= SSH_CHUNK_TRUNCATED;
+                    increment_stat(STAT_SSH_COMMAND_TRUNCATED);
+                }
+            }
+        }
+        if (index == 0 && event->captured_bytes == 0 && !(event->flags & SSH_CHUNK_READ_FAILED))
+            return 0;
+        if (bpf_ringbuf_output(&events, event,
+            __builtin_offsetof(struct ssh_command_event, data) + captured, 0)) {
+            increment_stat(STAT_RINGBUF_DROPPED);
+            return 0;
+        }
+        increment_stat_by(STAT_SSH_COMMAND_BYTES, event->captured_bytes);
+        if (event->flags & SSH_CHUNK_LAST) {
+            increment_stat(STAT_SSH_COMMAND_EMITTED);
+            break;
+        }
+    }
+    return 0;
+}
+
+// handle_ssh_process_exec confirms successful shell startup independently of the proc module.
+SEC("tracepoint/sched/sched_process_exec")
+int handle_ssh_process_exec(struct trace_event_raw_sched_process_exec *ctx)
+{
+    if (current_ssh_session()) {
+        struct ssh_parser_profile *profile = ssh_shell_profile();
+        emit_ssh_command(NULL, profile ? profile->source : 0, EVENT_SSH_EXEC);
+        emit_ssh_control_event(EVENT_SSH_SESSION_REFRESH, bpf_get_current_pid_tgid() >> 32, 0);
+    }
+    return 0;
+}
+
+// handle_ssh_connection records the descriptor and kernel socket identity before sshd closes it.
+SEC("uretprobe/ssh_packet_get_connection_in")
+int BPF_KRETPROBE(handle_ssh_connection, int fd)
+{
+    struct ssh_session *session = ensure_ssh_session();
+    struct task_struct *task = (void *)bpf_get_current_task();
+    struct fdtable *table;
+    struct file **files;
+    struct file *file = NULL;
+    struct socket *socket;
+    struct sock *sk;
+    if (!session || fd < 0)
+        return 0;
+    table = BPF_CORE_READ(task, files, fdt);
+    if ((__u32)fd >= BPF_CORE_READ(table, max_fds))
+        return 0;
+    files = BPF_CORE_READ(table, fd);
+    if (bpf_probe_read_kernel(&file, sizeof(file), files + fd) || !file)
+        return 0;
+    if ((BPF_CORE_READ(file, f_inode, i_mode) & 0170000) != 0140000)
+        return 0;
+    socket = BPF_CORE_READ(file, private_data);
+    sk = BPF_CORE_READ(socket, sk);
+    if (!sk)
+        return 0;
+    session->socket_inode = BPF_CORE_READ(file, f_inode, i_ino);
+    session->netns = BPF_CORE_READ(sk, __sk_common.skc_net.net, ns.inum);
+    session->socket_fd = fd;
+    session->sshd_pid = bpf_get_current_pid_tgid() >> 32;
+    return 0;
+}
+
+// handle_ssh_remote_ip copies OpenSSH's resolved numeric peer address.
+SEC("uretprobe/ssh_remote_ipaddr")
+int BPF_KRETPROBE(handle_ssh_remote_ip, const char *ip)
+{
+    struct ssh_session *session = ensure_ssh_session();
+    if (session && ip)
+        bpf_probe_read_user_str(session->remote_ip, sizeof(session->remote_ip), ip);
+    return 0;
+}
+
+// handle_ssh_remote_port preserves the TCP peer port without parsing encrypted payloads.
+SEC("uretprobe/ssh_remote_port")
+int BPF_KRETPROBE(handle_ssh_remote_port, int port)
+{
+    struct ssh_session *session = ensure_ssh_session();
+    if (session && port > 0 && port <= 65535)
+        session->remote_port = port;
+    return 0;
+}
+
+// handle_ssh_user reads the authenticated account from the Linux LP64 passwd ABI.
+SEC("uprobe/do_setusercontext")
+int BPF_KPROBE(handle_ssh_user, const void *pw)
+{
+    struct ssh_session *session = ensure_ssh_session();
+    const char *name = NULL;
+    __u32 uid = 0;
+    if (!session || !pw || bpf_probe_read_user(&name, sizeof(name), pw) ||
+        bpf_probe_read_user(&uid, sizeof(uid), (const char *)pw + 16))
+        return 0;
+    if (bpf_probe_read_user_str(session->username, sizeof(session->username), name) > 0) {
+        session->login_uid = uid;
+        session->have_user = 1;
+    }
+    return 0;
+}
+
+// handle_ssh_child marks a channel child and stages the effective remote command once.
+SEC("uprobe/do_child")
+int BPF_KPROBE(handle_ssh_child, void *ssh, void *s, const char *command)
+{
+    struct ssh_session *session = ensure_ssh_session();
+    if (!session)
+        return 0;
+    session->session_pid = bpf_get_current_pid_tgid() >> 32;
+    session->session_start_ticks = session->start_ticks;
+    if (command)
+        emit_ssh_command(command, 3, EVENT_SSH_COMMAND);
+    return 0;
+}
+
+// ssh_parser_enter records only verified top-level parser invocations.
+static __always_inline int ssh_parser_enter(struct pt_regs *ctx, __u32 source)
+{
+    __u64 key = bpf_get_current_pid_tgid();
+    struct ssh_input_call call = {};
+    struct ssh_parser_profile *profile;
+    __u64 ip = PT_REGS_IP(ctx), caller = 0, base;
+    __u32 active = 0, nested = 0;
+
+    if (!current_ssh_session())
+        return 0;
+    profile = ssh_shell_profile();
+    if (!profile || profile->source != source || ip < profile->entry)
+        return 0;
+#if defined(__TARGET_ARCH_arm64)
+    caller = PT_REGS_RET(ctx);
+#else
+    if (bpf_probe_read_user(&caller, sizeof(caller), (void *)PT_REGS_SP(ctx)))
+        return 0;
+#endif
+    base = ip - profile->entry;
+    if (caller != base + profile->caller)
+        return 0;
+    bpf_map_delete_elem(&ssh_input_calls, &key);
+    if (bpf_probe_read_user(&nested, sizeof(nested), (void *)(base + profile->sourcelevel)) || nested)
+        return 0;
+    if (source == 1) {
+        if (bpf_probe_read_user(&active, sizeof(active), (void *)(base + profile->interactive)) || !active)
+            return 0;
+    } else {
+        __u8 enabled = 0;
+#if defined(__TARGET_ARCH_arm64)
+        // Fedora Zsh's verified call site keeps loop(toplevel, ...) in the callee-saved x22.
+        if (!((struct user_pt_regs *)ctx)->regs[22])
+            return 0;
+#endif
+        if (PT_REGS_PARM1(ctx) != 37 ||
+            bpf_probe_read_user(&enabled, sizeof(enabled), (void *)(base + profile->interactive)) || !enabled)
+            return 0;
+    }
+    call.caller = caller;
+    call.result = base + profile->result;
+    call.source = source;
+    if (bpf_map_update_elem(&ssh_input_calls, &key, &call, BPF_ANY))
+        increment_stat(STAT_SSH_PARSE_READ_FAILED);
+    return 0;
+}
+
+// ssh_parser_return verifies the return site and consumes the entry before taking the snapshot.
+static __always_inline bool ssh_parser_return(struct pt_regs *ctx, __u32 source, __u64 *result)
+{
+    __u64 key = bpf_get_current_pid_tgid();
+    struct ssh_input_call *call = bpf_map_lookup_elem(&ssh_input_calls, &key);
+    if (!call || call->source != source || PT_REGS_IP(ctx) != call->caller)
+        return false;
+    *result = call->result;
+    bpf_map_delete_elem(&ssh_input_calls, &key);
+    return true;
+}
+
+// ssh_parser_event prepares one immutable parser snapshot envelope for this command.
+static __always_inline struct ssh_command_event *ssh_parser_event(__u32 source)
+{
+    __u32 zero = 0;
+    struct ssh_session *session = current_ssh_session();
+    struct ssh_command_event *event = bpf_map_lookup_elem(&ssh_command_scratch, &zero);
+    if (!session || !event)
+        return NULL;
+    __builtin_memset(event, 0, __builtin_offsetof(struct ssh_command_event, data));
+    fill_header(&event->header, EVENT_SSH_COMMAND);
+    event->session = *session;
+    event->source = source;
+    event->command_id = bpf_ktime_get_boot_ns();
+    return event;
+}
+
+// ssh_parser_output emits one bounded part; only a successful final part counts as a snapshot.
+static __always_inline bool ssh_parser_output(struct ssh_command_event *event, __u32 size, bool last)
+{
+    if (size >= SSH_CHUNK_BYTES)
+        return false;
+    // Keep the helper's size bound explicit even when LLVM folds the caller's range checks.
+    asm volatile("" : "+r"(size));
+    size &= SSH_CHUNK_BYTES - 1;
+    event->captured_bytes = size;
+    event->flags = last ? SSH_CHUNK_LAST : 0;
+    if (bpf_ringbuf_output(&events, event, __builtin_offsetof(struct ssh_command_event, data) + size, 0)) {
+        increment_stat(STAT_RINGBUF_DROPPED);
+        return false;
+    }
+    event->chunk_index++;
+    increment_stat_by(STAT_SSH_COMMAND_BYTES, size);
+    if (last)
+        increment_stat(STAT_SSH_COMMAND_EMITTED);
+    return true;
+}
+
+// LP64 Bash 5.2 parser records. These are used only after the executable build ID was verified.
+struct bash_ast_command { __u32 type, flags, line, pad; __u64 redirects, value; };
+struct bash_ast_redirect { __u64 next, from; __u32 rflags, flags, kind, pad; __u64 to, eof; };
+struct bash_ast_task { __u64 address; __u16 parent; __u8 slot, kind; };
+struct bash_ast_record { __u16 parent; __u8 slot, kind; __u32 value, extra, size; };
+#define BASH_AST_LIMIT 256
+#define BASH_AST_STEPS (BASH_AST_LIMIT * 5)
+enum bash_ast_kind { BASH_AST_COMMAND = 1, BASH_AST_WORDS, BASH_AST_WORD, BASH_AST_REDIR, BASH_AST_TEXT, BASH_AST_CASE, BASH_AST_COND, BASH_AST_CONTINUATION };
+struct bash_ast_stack { __u32 count, total, nodes; struct bash_ast_task tasks[BASH_AST_LIMIT]; };
+
+struct {
+    __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+    __uint(max_entries, 1);
+    __type(key, __u32);
+    __type(value, struct bash_ast_stack);
+} ssh_ast_scratch SEC(".maps");
+
+// Supported kernels use a helper callback to bound verifier state growth during traversal.
+static long (*const ssh_bpf_loop)(__u32 count, void *callback, void *context, __u64 flags) = (void *)181;
+
+// bash_ast_step serializes one typed node without exporting process pointers.
+static __always_inline int bash_ast_step(__u32 index)
+{
+    __u32 zero = 0, count, total;
+    struct ssh_command_event *event = bpf_map_lookup_elem(&ssh_command_scratch, &zero);
+    struct bash_ast_stack *stack = bpf_map_lookup_elem(&ssh_ast_scratch, &zero);
+    if (!event || !stack)
+        return 1;
+    count = stack->count;
+    total = stack->total;
+    struct bash_ast_task task;
+    struct bash_ast_record record = {};
+    __u64 data[5] = {};
+    __u64 text = 0;
+    if (!count) {
+        ssh_parser_output(event, 0, true);
+        return 1;
+    }
+    if (count > BASH_AST_LIMIT)
+        goto limit;
+    __u32 stack_index = --count;
+    asm volatile("" : "+r"(stack_index));
+    task = stack->tasks[stack_index & (BASH_AST_LIMIT - 1)];
+    if (!task.address) {
+        stack->count = count;
+        return 0;
+    }
+    if (count > BASH_AST_LIMIT - 6 || stack->nodes >= BASH_AST_LIMIT - 1)
+        goto limit;
+    __u16 id = ++stack->nodes;
+    record.parent = task.parent;
+    record.slot = task.slot;
+    record.kind = task.kind;
+#define BASH_CHILD(address, slot, kind) do { \
+    __u32 i = count++; \
+    asm volatile("" : "+r"(i)); \
+    stack->tasks[i & (BASH_AST_LIMIT - 1)] = (struct bash_ast_task){address, id, slot, kind}; \
+} while (0)
+#define BASH_READ(target, address, size) if (bpf_probe_read_user(target, size, (void *)(address))) goto bad
+    switch (task.kind) {
+    case BASH_AST_COMMAND: {
+        struct bash_ast_command cmd;
+        BASH_READ(&cmd, task.address, sizeof(cmd));
+        record.value = cmd.type;
+        record.extra = cmd.flags;
+        BASH_CHILD(cmd.redirects, 5, BASH_AST_REDIR);
+        if (!cmd.value)
+            goto bad;
+        switch (cmd.type) {
+        case 0: case 5: // for/select
+            BASH_READ(data, cmd.value, 32);
+            BASH_CHILD(data[3], 3, BASH_AST_COMMAND);
+            BASH_CHILD(data[2], 2, BASH_AST_WORDS);
+            BASH_CHILD(data[1], 1, BASH_AST_WORD);
+            break;
+        case 1: // case
+            BASH_READ(data, cmd.value, 24);
+            BASH_CHILD(data[2], 2, BASH_AST_CASE);
+            BASH_CHILD(data[1], 1, BASH_AST_WORD);
+            break;
+        case 2: case 8: // while/until
+            BASH_READ(data, cmd.value, 24);
+            BASH_CHILD(data[2], 2, BASH_AST_COMMAND);
+            BASH_CHILD(data[1], 1, BASH_AST_COMMAND);
+            break;
+        case 3: // if
+            BASH_READ(data, cmd.value, 32);
+            BASH_CHILD(data[3], 3, BASH_AST_COMMAND);
+            BASH_CHILD(data[2], 2, BASH_AST_COMMAND);
+            BASH_CHILD(data[1], 1, BASH_AST_COMMAND);
+            break;
+        case 4: // simple
+            BASH_READ(data, cmd.value, 24);
+            BASH_CHILD(data[2], 2, BASH_AST_REDIR);
+            BASH_CHILD(data[1], 1, BASH_AST_WORDS);
+            break;
+        case 6: // connection
+            BASH_READ(data, cmd.value, 28);
+            record.extra |= ((__u32)data[3]) << 16;
+            BASH_CHILD(data[2], 2, BASH_AST_COMMAND);
+            BASH_CHILD(data[1], 1, BASH_AST_COMMAND);
+            break;
+        case 7: // function
+            BASH_READ(data, cmd.value, 24);
+            BASH_CHILD(data[2], 2, BASH_AST_COMMAND);
+            BASH_CHILD(data[1], 1, BASH_AST_WORD);
+            break;
+        case 9: case 13: // group/subshell
+            BASH_READ(data, cmd.value, 16);
+            BASH_CHILD(data[1], 1, BASH_AST_COMMAND);
+            break;
+        case 10: // arithmetic
+            BASH_READ(data, cmd.value, 16);
+            BASH_CHILD(data[1], 1, BASH_AST_WORDS);
+            break;
+        case 11: // conditional
+            BASH_CHILD(cmd.value, 1, BASH_AST_COND);
+            break;
+        case 12: // arithmetic for
+            BASH_READ(data, cmd.value, 40);
+            BASH_CHILD(data[4], 4, BASH_AST_COMMAND);
+            BASH_CHILD(data[3], 3, BASH_AST_WORDS);
+            BASH_CHILD(data[2], 2, BASH_AST_WORDS);
+            BASH_CHILD(data[1], 1, BASH_AST_WORDS);
+            break;
+        case 14: // coprocess
+            BASH_READ(data, cmd.value, 24);
+            BASH_CHILD(data[2], 2, BASH_AST_COMMAND);
+            BASH_CHILD(data[1], 1, BASH_AST_TEXT);
+            break;
+        default:
+            goto unsupported;
+        }
+        break;
+    }
+    case BASH_AST_WORDS:
+        BASH_READ(data, task.address, 16);
+        BASH_CHILD(data[0], 2, BASH_AST_WORDS);
+        BASH_CHILD(data[1], 1, BASH_AST_WORD);
+        break;
+    case BASH_AST_WORD:
+        BASH_READ(data, task.address, 12);
+        text = data[0];
+        record.value = (__u32)data[1];
+        if (!text)
+            goto bad;
+        break;
+    case BASH_AST_TEXT:
+    case BASH_AST_CONTINUATION:
+        text = task.address;
+        break;
+    case BASH_AST_REDIR: {
+        struct bash_ast_redirect redir;
+        BASH_READ(&redir, task.address, sizeof(redir));
+        if (redir.kind > 19)
+            goto unsupported;
+        record.value = redir.kind;
+        record.extra = (__u32)redir.from;
+        BASH_CHILD(redir.next, 4, BASH_AST_REDIR);
+        if (redir.rflags & 1) {
+            record.extra = 0xffffffff;
+            BASH_CHILD(redir.from, 3, BASH_AST_WORD);
+        }
+        if (redir.kind == 6 || redir.kind == 7 || redir.kind == 15 || redir.kind == 16) {
+            record.size = (__u32)redir.to; // descriptor-only redirects have no text payload
+        } else if (redir.kind != 9) {
+            BASH_CHILD(redir.to, 1, BASH_AST_WORD);
+        }
+        if (redir.kind == 4 || redir.kind == 8) {
+            BASH_CHILD(redir.eof, 2, BASH_AST_TEXT);
+        }
+        break;
+    }
+    case BASH_AST_CASE:
+        BASH_READ(data, task.address, 28);
+        record.value = (__u32)data[3];
+        BASH_CHILD(data[0], 3, BASH_AST_CASE);
+        BASH_CHILD(data[2], 2, BASH_AST_COMMAND);
+        BASH_CHILD(data[1], 1, BASH_AST_WORDS);
+        break;
+    case BASH_AST_COND:
+        BASH_READ(data, task.address, 40);
+        record.value = (__u32)data[1];
+        record.extra = (__u32)data[0];
+        BASH_CHILD(data[4], 3, BASH_AST_COND);
+        BASH_CHILD(data[3], 2, BASH_AST_COND);
+        BASH_CHILD(data[2], 1, BASH_AST_WORD);
+        break;
+    default:
+        goto unsupported;
+    }
+#undef BASH_READ
+#undef BASH_CHILD
+    __u32 payload = 0;
+    if (text) {
+        long copied = bpf_probe_read_user_str(event->data + sizeof(record), 4095 - sizeof(record), (void *)text);
+        if (copied <= 0)
+            goto bad;
+        if (copied > 4095 - sizeof(record))
+            goto bad;
+        payload = copied - 1;
+        if (copied == 4095 - sizeof(record)) {
+            char next;
+            if (bpf_probe_read_user(&next, sizeof(next), (void *)(text + payload)))
+                goto bad;
+            if (next) {
+                if (count >= BASH_AST_LIMIT)
+                    goto limit;
+                __u32 i = count++;
+                asm volatile("" : "+r"(i));
+                stack->tasks[i & (BASH_AST_LIMIT - 1)] =
+                    (struct bash_ast_task){text + payload, id, 1, BASH_AST_CONTINUATION};
+            }
+        }
+        record.size = payload;
+    }
+    __builtin_memcpy(event->data, &record, sizeof(record));
+    __u32 size = sizeof(record) + payload;
+    total += size;
+    if (total > SSH_COMMAND_BYTES)
+        goto limit;
+    if (!ssh_parser_output(event, size, false))
+        return 1;
+    stack->count = count;
+    stack->total = total;
+    if (index == BASH_AST_STEPS - 1)
+        goto limit;
+    return 0;
+limit:
+    increment_stat(STAT_SSH_PARSE_LIMIT);
+    return 1;
+bad:
+    increment_stat(STAT_SSH_PARSE_READ_FAILED);
+    return 1;
+unsupported:
+    increment_stat(STAT_SSH_PARSE_UNSUPPORTED);
+    return 1;
+}
+
+// bash_ast_loop_callback adapts the walker to the kernel helper's callback ABI.
+static long bash_ast_loop_callback(__u32 index, void *opaque)
+{
+    return bash_ast_step(index);
+}
+
+// bash_ast_bounded_step has global BTF linkage so the verifier checks it separately from the loop.
+__noinline int bash_ast_bounded_step(__u32 index)
+{
+    return bash_ast_step(index);
+}
+
+// bash_ast_begin initializes the event and task stack shared by both walkers.
+static __always_inline bool bash_ast_begin(__u64 root)
+{
+    __u32 zero = 0;
+    struct ssh_command_event *event = ssh_parser_event(1);
+    struct bash_ast_stack *stack = bpf_map_lookup_elem(&ssh_ast_scratch, &zero);
+    if (!event || !stack || !root)
+        return false;
+    stack->tasks[0] = (struct bash_ast_task){root, 0, 0, BASH_AST_COMMAND};
+    stack->count = 1;
+    stack->total = 0;
+    stack->nodes = 0;
+    return true;
+}
+
+// bash_ast_capture snapshots the command tree synchronously using the kernel loop helper.
+static __noinline int bash_ast_capture(__u64 root)
+{
+    if (bash_ast_begin(root) && ssh_bpf_loop(BASH_AST_STEPS, bash_ast_loop_callback, NULL, 0) < 0)
+        increment_stat(STAT_SSH_PARSE_READ_FAILED);
+    return 0;
+}
+
+// bash_ast_capture_bounded snapshots the same tree on kernels without the loop helper.
+static __noinline int bash_ast_capture_bounded(__u64 root)
+{
+    if (!bash_ast_begin(root))
+        return 0;
+#pragma clang loop unroll(disable)
+    for (__u32 i = 0; i < BASH_AST_STEPS; i++) {
+        if (bash_ast_bounded_step(i))
+            break;
+    }
+    return 0;
+}
+
+// zsh_ast_capture copies the Eprog code and string table (not its pattern-cache pointers).
+static __noinline int zsh_ast_capture(__u64 address)
+{
+    struct { __s32 flags, len, npats, nref; __u64 pats, code, strings; } prog;
+    struct ssh_command_event *event;
+    __u32 code_bytes, total, first_word, offset = 0;
+    __u64 length;
+
+    if (bpf_probe_read_user(&prog, sizeof(prog), (void *)address))
+        goto bad;
+    if (prog.flags != 2 || prog.len < 4 || prog.npats < 0 ||
+        prog.npats > prog.len / 8 || prog.code < prog.pats ||
+        prog.code - prog.pats != (__u64)prog.npats * 8 || prog.strings < prog.code)
+        goto bad;
+    length = (__u64)prog.len - (__u64)prog.npats * 8;
+    if (length > SSH_COMMAND_BYTES - 4) {
+        increment_stat(STAT_SSH_PARSE_LIMIT);
+        return 0;
+    }
+    if (prog.strings - prog.code > length || prog.strings - prog.code < 4 ||
+        (prog.strings - prog.code) % 4)
+        goto bad;
+    if (bpf_probe_read_user(&first_word, sizeof(first_word), (void *)prog.code))
+        goto bad;
+    if (!first_word)
+        return 0;
+    event = ssh_parser_event(2);
+    if (!event)
+        return 0;
+    code_bytes = prog.strings - prog.code;
+    total = length;
+    for (__u32 i = 0; i < 17; i++) {
+        if (offset >= total)
+            break;
+        __u32 left = total - offset;
+        __u32 size = left > 4091 ? 4091 : left;
+        if (bpf_probe_read_user(event->data + 4, size, (void *)(prog.code + offset)))
+            goto bad;
+        // Prefix every chunk with the code size; userspace strips repeated prefixes.
+        __builtin_memcpy(event->data, &code_bytes, sizeof(code_bytes));
+        offset += size;
+        if (!ssh_parser_output(event, size + 4, offset == total))
+            break;
+    }
+    return 0;
+bad:
+    increment_stat(STAT_SSH_PARSE_READ_FAILED);
+    return 0;
+}
+
+// Bash's successful return exposes a COMMAND pointer in global_command.
+SEC("uprobe/read_command")
+int handle_bash_parse_enter(struct pt_regs *ctx) { return ssh_parser_enter(ctx, 1); }
+
+// bash_parsed_command reads the root pointer only for a successful top-level parse.
+static __always_inline __u64 bash_parsed_command(struct pt_regs *ctx)
+{
+    __u64 slot = 0, command = 0;
+    if (!ssh_parser_return(ctx, 1, &slot) || (__s32)PT_REGS_RC(ctx) != 0)
+        return 0;
+    if (bpf_probe_read_user(&command, sizeof(command), (void *)slot)) {
+        increment_stat(STAT_SSH_PARSE_READ_FAILED);
+        return 0;
+    }
+    return command;
+}
+
+// handle_bash_parse_return snapshots a successful parse using the kernel loop helper.
+SEC("uretprobe/read_command")
+int handle_bash_parse_return(struct pt_regs *ctx)
+{
+    __u64 command = bash_parsed_command(ctx);
+    return command ? bash_ast_capture(command) : 0;
+}
+
+// handle_bash_parse_return_bounded uses a verifier-bounded loop at the same return site.
+SEC("uretprobe/read_command")
+int handle_bash_parse_return_bounded(struct pt_regs *ctx)
+{
+    __u64 command = bash_parsed_command(ctx);
+    return command ? bash_ast_capture_bounded(command) : 0;
+}
+
+// Zsh returns a pointer to the complete parsed Eprog; errors return NULL or set errflag.
+SEC("uprobe/parse_event")
+int handle_zsh_parse_enter(struct pt_regs *ctx) { return ssh_parser_enter(ctx, 2); }
+
+SEC("uretprobe/parse_event")
+int handle_zsh_parse_return(struct pt_regs *ctx)
+{
+    __u64 slot = 0, program = PT_REGS_RC(ctx);
+    __u32 err = 0;
+    if (!ssh_parser_return(ctx, 2, &slot) || !program)
+        return 0;
+    if (bpf_probe_read_user(&err, sizeof(err), (void *)slot)) {
+        increment_stat(STAT_SSH_PARSE_READ_FAILED);
+        return 0;
+    }
+    return err ? 0 : zsh_ast_capture(program);
+}
+
 // backends only need the returned socket and therefore share this exact event implementation.
 static __always_inline int emit_inet_csk_accept(struct sock *accepted_sk)
 {

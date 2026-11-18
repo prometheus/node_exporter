@@ -20,6 +20,13 @@ const (
 	eventFileUnlink
 	eventDirectoryRemove
 	eventSignalSend
+	eventSSHSessionRefresh
+	eventSSHCommand
+	eventSSHSessionExit
+	eventSSHReserved
+	eventSSHExec
+	eventFileReadAggregate
+	eventFileWriteAggregate
 )
 
 const (
@@ -118,6 +125,17 @@ type wireFileEvent struct {
 	Path           [512]int8
 }
 
+// wireFileAggregateEvent transports one complete kernel window instead of individual I/O operations.
+type wireFileAggregateEvent struct {
+	Header                           wireEventHeader
+	WindowStartNs, WindowEndNs       uint64
+	Device, Inode, Operations, Bytes uint64
+	PathOffset                       uint32
+	PathResolved                     uint8
+	Reserved                         [3]uint8
+	Path                             [512]int8
+}
+
 type wireSignalEvent struct {
 	Header      wireEventHeader
 	Target      int64
@@ -130,6 +148,18 @@ type wireSignalEvent struct {
 	TargetKind  uint32
 	Success     uint8
 	Reserved    [7]uint8
+}
+
+type wireSSHControlEvent struct {
+	Header     wireEventHeader
+	SubjectPID uint32
+	ParentPID  uint32
+}
+
+type sshControlRecord struct {
+	eventType  uint32
+	subjectPID uint32
+	parentPID  uint32
 }
 
 // processRecord is the stable JSON schema for fork events.
@@ -289,11 +319,26 @@ func decodeAuditEvent(raw []byte, receiveTime time.Time) (any, error) {
 		return decodeNetworkEvent(raw, receiveTime)
 	case eventFileOpen, eventFileRead, eventFileWrite, eventFileClose, eventFileUnlink, eventDirectoryRemove:
 		return decodeFileEvent(raw, receiveTime)
+	case eventFileReadAggregate, eventFileWriteAggregate:
+		return decodeFileAggregateEvent(raw, receiveTime)
 	case eventSignalSend:
 		return decodeSignalEvent(raw, receiveTime)
+	case eventSSHSessionRefresh, eventSSHSessionExit:
+		return decodeSSHControlEvent(raw)
+	case eventSSHCommand, eventSSHExec:
+		return decodeSSHCommandEvent(raw, receiveTime)
 	default:
 		return nil, fmt.Errorf("unknown audit event type %d", header.EventType)
 	}
+}
+
+// decodeSSHControlEvent decodes internal refresh and cleanup notifications.
+func decodeSSHControlEvent(raw []byte) (sshControlRecord, error) {
+	event, err := decodeWire[wireSSHControlEvent](raw)
+	if err != nil {
+		return sshControlRecord{}, err
+	}
+	return sshControlRecord{event.Header.EventType, event.SubjectPID, event.ParentPID}, nil
 }
 
 // decodeProcessEvent decodes fork and exit payloads.
@@ -341,6 +386,32 @@ func decodeNetworkEvent(raw []byte, receiveTime time.Time) (any, error) {
 	return networkRecord{receiveTime.UTC(), "inet_csk_accept", event.Header.PID, event.Header.TID,
 		event.Header.UID, event.Header.GID, int8ArrayString(event.Header.Comm[:]), "inbound", "tcp",
 		family, localIP, event.LocalPort, remoteIP, event.RemotePort}, nil
+}
+
+// decodeFileAggregateEvent preserves the public aggregate JSON fields and fixed UTC window semantics.
+func decodeFileAggregateEvent(raw []byte, receiveTime time.Time) (any, error) {
+	event, err := decodeWire[wireFileAggregateEvent](raw)
+	if err != nil {
+		return nil, err
+	}
+	if event.WindowEndNs <= event.WindowStartNs || event.WindowEndNs > uint64(1<<63-1) || event.Operations == 0 {
+		return nil, fmt.Errorf("invalid file aggregate window/counters")
+	}
+	interval := time.Duration(event.WindowEndNs - event.WindowStartNs)
+	switch interval {
+	case time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second, 60 * time.Second:
+	default:
+		return nil, fmt.Errorf("invalid file aggregate interval %s", interval)
+	}
+	kind := "file_read"
+	if event.Header.EventType == eventFileWriteAggregate {
+		kind = "file_write"
+	}
+	return aggregateFileRecord{ReceiveTime: time.Unix(0, int64(event.WindowEndNs)).UTC(), EventType: kind,
+		Aggregation: aggregateIntervalText(interval), WindowStart: time.Unix(0, int64(event.WindowStartNs)).UTC(),
+		WindowEnd: time.Unix(0, int64(event.WindowEndNs)).UTC(), PID: event.Header.PID, UID: event.Header.UID, GID: event.Header.GID,
+		Comm: int8ArrayString(event.Header.Comm[:]), Path: int8ArrayStringOffset(event.Path[:], event.PathOffset), PathResolved: event.PathResolved != 0,
+		Device: event.Device, Inode: event.Inode, Operations: event.Operations, Bytes: event.Bytes}, nil
 }
 
 // decodeFileEvent selects the stable JSON shape for one file operation.
@@ -439,7 +510,8 @@ func eventName(eventType uint32) string {
 		eventProcessExit: "process_exit", eventInetCSKAccept: "inet_csk_accept",
 		eventFileOpen: "file_open", eventFileRead: "file_read", eventFileWrite: "file_write",
 		eventFileClose: "file_close", eventFileUnlink: "file_unlink",
-		eventDirectoryRemove: "directory_remove", eventSignalSend: "signal_send"}[eventType]
+		eventDirectoryRemove: "directory_remove", eventSignalSend: "signal_send",
+		eventSSHCommand: "ssh_command", eventSSHExec: "ssh_exec_confirmed"}[eventType]
 }
 
 func syscallName(kind uint32) string {

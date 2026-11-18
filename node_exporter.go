@@ -211,6 +211,10 @@ func initReadConfig() error {
 				}
 
 			}
+			// Apply eBPF configuration before the metrics handler initializes collectors.
+			if err := collector.ConfigureEBPFConfig(content); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -271,6 +275,10 @@ func Main(fileLogger *zap.Logger) {
 	if *disableDefaultCollectors {
 		collector.DisableDefaultCollectors()
 	}
+	err = initReadConfig()
+	if err != nil {
+		fileLogger.Error(fmt.Sprintf("读取配置文件出错:%s", err))
+	}
 	fileLogger.Info("Starting node_exporter", zap.String("version", version.Info()))
 	fileLogger.Info("Build context", zap.String("build_context", version.BuildContext()))
 	if user, err := user.Current(); err == nil && user.Uid == "0" {
@@ -301,10 +309,6 @@ func Main(fileLogger *zap.Logger) {
 		// http.Handle("/", landingPage)
 	}
 
-	err = initReadConfig()
-	if err != nil {
-		fileLogger.Error(fmt.Sprintf("读取配置文件出错:%s", err))
-	}
 	if enableHadoopExporter {
 		_, err = os.Stat("hadoopConfig.json")
 		if err == nil {

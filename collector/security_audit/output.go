@@ -12,9 +12,12 @@ import (
 	"time"
 )
 
-const outputDateFormat = "2006-01-02"
+const (
+	outputDateFormat = "2006-01-02"
+	outputFileMode   = 0o644
+)
 
-// rotatingOutput writes private JSONL shards whose names contain the local date and a sequence number.
+// rotatingOutput writes JSONL shards whose names contain the local date and a sequence number.
 type rotatingOutput struct {
 	mu      sync.Mutex
 	path    string
@@ -112,7 +115,7 @@ func (output *rotatingOutput) switchShard(index int) error {
 	return output.switchFile(output.date, index)
 }
 
-// switchFile closes the previous shard and opens the requested shard for private append access.
+// switchFile opens the requested shard for owner writes and public reads.
 func (output *rotatingOutput) switchFile(date string, index int) error {
 	if output.file != nil {
 		if err := output.file.Close(); err != nil {
@@ -122,11 +125,12 @@ func (output *rotatingOutput) switchFile(date string, index int) error {
 	}
 
 	path := output.shardPath(date, index)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, outputFileMode)
 	if err != nil {
 		return fmt.Errorf("open output %q: %w", path, err)
 	}
-	if err := file.Chmod(0o600); err != nil {
+	// Apply the mode after opening so it also covers existing shards and restrictive umasks.
+	if err := file.Chmod(outputFileMode); err != nil {
 		_ = file.Close()
 		return fmt.Errorf("set output permissions for %q: %w", path, err)
 	}

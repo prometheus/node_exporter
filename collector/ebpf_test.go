@@ -40,6 +40,7 @@ func TestEBPFFlagsRegistered(t *testing.T) {
 		"collector.ebpf.modules",
 		"collector.ebpf.output",
 		"collector.ebpf.output-max-size",
+		"collector.ebpf.ringbuf-size",
 		"collector.ebpf.stats-interval",
 		"collector.ebpf.file-rw-mode",
 		"collector.ebpf.file-rw-aggregate-interval",
@@ -69,6 +70,7 @@ func TestDisabledEBPFDoesNotValidateAuxiliaryFlags(t *testing.T) {
 	*ebpfModules = "unknown"
 	*ebpfOutput = ""
 	*ebpfOutputMaxSize = "not-a-size"
+	*ebpfRingbufSize = "not-a-size"
 	*ebpfStatsInterval = "not-a-duration"
 	*ebpfFileRWMode = "unknown"
 	*ebpfFileRWAggregateInterval = "not-a-duration"
@@ -97,6 +99,7 @@ func TestNewEBPFCollectorPassesNamespacedSettings(t *testing.T) {
 	*ebpfModules = "proc,network"
 	*ebpfOutput = "audit.jsonl"
 	*ebpfOutputMaxSize = "512MB"
+	*ebpfRingbufSize = "64MB"
 	*ebpfStatsInterval = "2s"
 	*ebpfFileRWMode = "aggregate"
 	*ebpfFileRWAggregateInterval = "10s"
@@ -115,10 +118,127 @@ func TestNewEBPFCollectorPassesNamespacedSettings(t *testing.T) {
 	}
 	want := securityaudit.Config{
 		PIDs: "42,7", Modules: "proc,network", Output: "audit.jsonl", OutputMaxSize: "512MB", StatsInterval: "2s",
-		FileRWMode: "aggregate", FileRWAggregateInterval: "10s",
+		RingbufSize: "64MB",
+		FileRWMode:  "aggregate", FileRWAggregateInterval: "10s",
 	}
 	if received != want {
 		t.Fatalf("config = %#v, want %#v", received, want)
+	}
+}
+
+// TestConfigureEBPFConfigOverridesCLI verifies an enabled file section is the complete configuration source.
+func TestConfigureEBPFConfigOverridesCLI(t *testing.T) {
+	restoreEBPFTestState(t)
+	*collectorState["ebpf"] = false
+	*ebpfPIDs = "999"
+	*ebpfModules = "ops"
+	*ebpfOutput = "cli.jsonl"
+	*ebpfRingbufSize = "128MB"
+
+	content := []byte(`{
+		"ebpf": {
+			"enable": true,
+			"pids": "42,7",
+			"modules": "proc,network",
+			"output": "config.log",
+			"outputMaxSize": "512MB",
+			"ringbufSize": "64MB",
+			"statsInterval": "2s",
+			"fileRWMode": "aggregate",
+			"fileRWAggregateInterval": "10s"
+		}
+	}`)
+	if err := ConfigureEBPFConfig(content); err != nil {
+		t.Fatalf("ConfigureEBPFConfig() error = %v", err)
+	}
+	if !*collectorState["ebpf"] {
+		t.Fatal("config.json did not enable the eBPF collector")
+	}
+
+	var received securityaudit.Config
+	startEBPFRuntime = func(_ context.Context, cfg securityaudit.Config, _ *stdlog.Logger) (ebpfRuntime, error) {
+		received = cfg
+		return &fakeEBPFRuntime{}, nil
+	}
+	if _, err := newEBPFCollector(kitlog.NewNopLogger()); err != nil {
+		t.Fatalf("newEBPFCollector() error = %v", err)
+	}
+	want := securityaudit.Config{
+		PIDs: "42,7", Modules: "proc,network", Output: "config.log", OutputMaxSize: "512MB", StatsInterval: "2s",
+		RingbufSize: "64MB",
+		FileRWMode:  "aggregate", FileRWAggregateInterval: "10s",
+	}
+	if received != want {
+		t.Fatalf("config = %#v, want %#v", received, want)
+	}
+}
+
+// TestConfigureEBPFConfigUsesDefaults verifies omitted fields do not inherit CLI auxiliary values.
+func TestConfigureEBPFConfigUsesDefaults(t *testing.T) {
+	restoreEBPFTestState(t)
+	*ebpfPIDs = "999"
+	*ebpfModules = "ssh"
+	*ebpfOutputMaxSize = "2GB"
+	*ebpfRingbufSize = "128MB"
+
+	for name, content := range map[string][]byte{
+		"missing": []byte(`{"ebpf":{"enable":true}}`),
+		"null":    []byte(`{"ebpf":{"enable":true,"output":null}}`),
+		"blank":   []byte(`{"ebpf":{"enable":true,"output":"  "}}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := ConfigureEBPFConfig(content); err != nil {
+				t.Fatalf("ConfigureEBPFConfig() error = %v", err)
+			}
+			want := securityaudit.DefaultConfig()
+			want.Output = defaultEBPFFileOutput
+			if ebpfConfigOverride == nil || *ebpfConfigOverride != want {
+				t.Fatalf("config override = %#v, want %#v", ebpfConfigOverride, want)
+			}
+		})
+	}
+
+	if err := ConfigureEBPFConfig([]byte(`{"ebpf":{"enable":true,"output":"-"}}`)); err != nil {
+		t.Fatalf("ConfigureEBPFConfig(stdout) error = %v", err)
+	}
+	if ebpfConfigOverride == nil || ebpfConfigOverride.Output != "-" {
+		t.Fatalf("explicit stdout output = %#v, want -", ebpfConfigOverride)
+	}
+}
+
+// TestConfigureEBPFConfigDisabledPreservesCLI verifies a disabled or absent section does not override startup flags.
+func TestConfigureEBPFConfigDisabledPreservesCLI(t *testing.T) {
+	restoreEBPFTestState(t)
+	*collectorState["ebpf"] = true
+	ebpfConfigOverride = nil
+
+	for _, content := range [][]byte{
+		[]byte(`{"process":{"enable":1}}`),
+		[]byte(`{"ebpf":{"enable":false,"output":42}}`),
+		[]byte(`{"ebpf":{"enable":false,"ringbufSize":42}}`),
+	} {
+		if err := ConfigureEBPFConfig(content); err != nil {
+			t.Fatalf("ConfigureEBPFConfig() error = %v", err)
+		}
+		if !*collectorState["ebpf"] || ebpfConfigOverride != nil {
+			t.Fatalf("disabled config changed CLI state: enabled=%v override=%#v", *collectorState["ebpf"], ebpfConfigOverride)
+		}
+	}
+}
+
+// TestConfigureEBPFConfigRejectsWrongTypes verifies malformed eBPF fields do not replace CLI state.
+func TestConfigureEBPFConfigRejectsWrongTypes(t *testing.T) {
+	restoreEBPFTestState(t)
+	*collectorState["ebpf"] = false
+	ebpfConfigOverride = nil
+
+	for _, content := range []string{`{"ebpf":{"enable":true,"output":42}}`, `{"ebpf":{"enable":true,"ringbufSize":42}}`} {
+		if err := ConfigureEBPFConfig([]byte(content)); err == nil {
+			t.Fatal("ConfigureEBPFConfig() accepted a non-string size or output")
+		}
+	}
+	if *collectorState["ebpf"] || ebpfConfigOverride != nil {
+		t.Fatalf("invalid config changed state: enabled=%v override=%#v", *collectorState["ebpf"], ebpfConfigOverride)
 	}
 }
 
@@ -151,16 +271,22 @@ func TestEBPFCollectorReportsRuntimeFailure(t *testing.T) {
 func restoreEBPFTestState(t *testing.T) {
 	t.Helper()
 	originalStart := startEBPFRuntime
+	originalOverride := ebpfConfigOverride
+	originalEnabled := *collectorState["ebpf"]
 	original := securityaudit.Config{
 		PIDs: *ebpfPIDs, Modules: *ebpfModules, Output: *ebpfOutput, OutputMaxSize: *ebpfOutputMaxSize, StatsInterval: *ebpfStatsInterval,
-		FileRWMode: *ebpfFileRWMode, FileRWAggregateInterval: *ebpfFileRWAggregateInterval,
+		RingbufSize: *ebpfRingbufSize,
+		FileRWMode:  *ebpfFileRWMode, FileRWAggregateInterval: *ebpfFileRWAggregateInterval,
 	}
 	t.Cleanup(func() {
 		startEBPFRuntime = originalStart
+		ebpfConfigOverride = originalOverride
+		*collectorState["ebpf"] = originalEnabled
 		*ebpfPIDs = original.PIDs
 		*ebpfModules = original.Modules
 		*ebpfOutput = original.Output
 		*ebpfOutputMaxSize = original.OutputMaxSize
+		*ebpfRingbufSize = original.RingbufSize
 		*ebpfStatsInterval = original.StatsInterval
 		*ebpfFileRWMode = original.FileRWMode
 		*ebpfFileRWAggregateInterval = original.FileRWAggregateInterval

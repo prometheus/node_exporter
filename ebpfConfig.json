@@ -1,0 +1,214 @@
+{
+  "sshProfiles": [
+    {
+      "programType": "bash",
+      "arch": "arm64",
+      "buildId": "11dc8cd87b01714abd2e9d9a2462641f20d5df9b",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "readCommand": "0x2dc80",
+        "readerLoopReturn": "0x2df34",
+        "interactiveShell": "0x1689a4",
+        "sourceLevel": "0x1694d0",
+        "globalCommand": "0x168c30"
+      }
+    },
+    {
+      "programType": "zsh",
+      "arch": "arm64",
+      "buildId": "723d162ee452a8588122a5c7193f08065533c3bb",
+      "parserAbi": "zsh_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "parseEvent": "0x7e9ac",
+        "loopReturn": "0x4fa54",
+        "interactiveOption": "0xe5df1",
+        "sourceLevel": "0xea794",
+        "errFlag": "0xe6060"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "arm64",
+      "buildId": "93273b417a6741771e6eeef8a1da9de4f17853e5",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "readCommand": "0x354c0",
+        "readerLoopReturn": "0x3574c",
+        "interactiveShell": "0x1484b8",
+        "sourceLevel": "0x150564",
+        "globalCommand": "0x1484d0"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "amd64",
+      "buildId": "31c321f9f0c1f86a379f7efaaeb75f707998f27f",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x12df70",
+        "interactiveShell": "0x12df58",
+        "readCommand": "0x316d0",
+        "readerLoopReturn": "0x31942",
+        "sourceLevel": "0x136068"
+      }
+    },
+    {
+      "programType": "zsh",
+      "arch": "amd64",
+      "buildId": "f5bfae3789ef0176bb3726b3b9eee63fcc2a37b2",
+      "parserAbi": "zsh_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "errFlag": "0xd81e0",
+        "interactiveOption": "0xe13df",
+        "loopReturn": "0x50059",
+        "parseEvent": "0x7f470",
+        "sourceLevel": "0xda8fc"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "amd64",
+      "buildId": "82a0acb92e6288fb69856b6bab91f23854738fb9",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x134990",
+        "interactiveShell": "0x134978",
+        "readCommand": "0x326f0",
+        "readerLoopReturn": "0x328f6",
+        "sourceLevel": "0x13cb30"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "amd64",
+      "buildId": "8b362acb36d9f6e7103ef8433c2141265908ac8f",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x13c970",
+        "interactiveShell": "0x13c958",
+        "readCommand": "0x32740",
+        "readerLoopReturn": "0x3294e",
+        "sourceLevel": "0x144b10"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "amd64",
+      "buildId": "707a1c670cd72f8e55ffedfbe94ea98901b7ce3a",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x155258",
+        "interactiveShell": "0x1554f0",
+        "readCommand": "0xfb10",
+        "readerLoopReturn": "0xfda6",
+        "sourceLevel": "0x155a6c"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "amd64",
+      "buildId": "33a5554034feb2af38e8c75872058883b2988bc5",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x155d78",
+        "interactiveShell": "0x156008",
+        "readCommand": "0x40f70",
+        "readerLoopReturn": "0x412c6",
+        "sourceLevel": "0x15688c"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "amd64",
+      "buildId": "2f77b36371c214e11670c7d9d92727e9a49f626b",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x161118",
+        "interactiveShell": "0x1613b0",
+        "readCommand": "0x3fd70",
+        "readerLoopReturn": "0x40047",
+        "sourceLevel": "0x1619cc"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "arm64",
+      "buildId": "96c22dfc3c74ccf4ba77d9cce6fc2c5e635456c1",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x148bf0",
+        "interactiveShell": "0x1489a8",
+        "readCommand": "0x35650",
+        "readerLoopReturn": "0x35934",
+        "sourceLevel": "0x150c64"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "arm64",
+      "buildId": "25c4cf0e7fd5222786280ededf14ef9f787bdb68",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x158620",
+        "interactiveShell": "0x1583d0",
+        "readCommand": "0x355a0",
+        "readerLoopReturn": "0x357ec",
+        "sourceLevel": "0x1607b4"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "arm64",
+      "buildId": "bea6a154d9a9158114ee0a2a439045596615df14",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x168620",
+        "interactiveShell": "0x1683d0",
+        "readCommand": "0x35ec0",
+        "readerLoopReturn": "0x36124",
+        "sourceLevel": "0x1707b4"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "arm64",
+      "buildId": "4dadac332a3aaef2b0eca910734ed6f8834d0b9b",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x169dd0",
+        "interactiveShell": "0x169f20",
+        "readCommand": "0x41260",
+        "readerLoopReturn": "0x415c4",
+        "sourceLevel": "0x16a5a0"
+      }
+    },
+    {
+      "programType": "bash",
+      "arch": "arm64",
+      "buildId": "19ba98e53c9310cb99d28448871dfb5434a164cf",
+      "parserAbi": "bash_lp64_v1",
+      "addressType": "elf_vaddr",
+      "offsets": {
+        "globalCommand": "0x188ed8",
+        "interactiveShell": "0x189030",
+        "readCommand": "0x40440",
+        "readerLoopReturn": "0x40738",
+        "sourceLevel": "0x1896a0"
+      }
+    }
+  ]
+}

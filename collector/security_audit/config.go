@@ -3,6 +3,7 @@ package securityaudit
 import (
 	"flag"
 	"fmt"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ type Config struct {
 	PIDs                    string
 	Output                  string
 	OutputMaxSize           string
+	RingbufSize             string
 	StatsInterval           string
 	Modules                 string
 	FileRWMode              string
@@ -29,6 +31,7 @@ func DefaultConfig() Config {
 		PIDs:                    "",
 		Output:                  "-",
 		OutputMaxSize:           "1GB",
+		RingbufSize:             "16MB",
 		StatsInterval:           "10s",
 		Modules:                 "proc,file,network,ops",
 		FileRWMode:              "raw",
@@ -41,10 +44,13 @@ type runtimeConfig struct {
 	pids                    []uint32
 	output                  string
 	outputMaxSize           int64
+	ringbufSize             uint32
 	statsInterval           time.Duration
 	modules                 moduleSet
 	fileRWMode              string
 	fileRWAggregateInterval time.Duration
+	sshProfiles             sshProfiles
+	sshResolver             *sshProfileResolver
 }
 
 // parseConfig validates node_exporter's deferred raw settings before any kernel interaction occurs.
@@ -53,6 +59,7 @@ func parseConfig(raw Config) (runtimeConfig, error) {
 		"--pids=" + raw.PIDs,
 		"--output=" + raw.Output,
 		"--output-max-size=" + raw.OutputMaxSize,
+		"--ringbuf-size=" + raw.RingbufSize,
 		"--stats-interval=" + raw.StatsInterval,
 		"--modules=" + raw.Modules,
 		"--file-rw-mode=" + raw.FileRWMode,
@@ -66,12 +73,14 @@ func parseArgs(args []string) (runtimeConfig, error) {
 	var pidsText string
 	var modulesText string
 	var outputMaxSizeText string
+	var ringbufSizeText string
 	cfg := runtimeConfig{}
 	fs.StringVar(&pidsText, "pids", "", "comma-separated root process IDs (TGIDs); empty means all")
 	fs.StringVar(&cfg.output, "output", "-", "JSON Lines output path; - means stdout")
 	fs.StringVar(&outputMaxSizeText, "output-max-size", "1GB", "maximum size of each JSON Lines output shard")
+	fs.StringVar(&ringbufSizeText, "ringbuf-size", "16MB", "shared event RingBuffer capacity in bytes; a page-aligned power of two")
 	fs.DurationVar(&cfg.statsInterval, "stats-interval", 10*time.Second, "kernel statistics interval; 0 disables periodic output")
-	fs.StringVar(&modulesText, "modules", "proc,file,network,ops", "enabled audit modules: proc,file,network,ops")
+	fs.StringVar(&modulesText, "modules", "proc,file,network,ops", "enabled audit modules: proc,file,network,ops,ssh")
 	fs.StringVar(&cfg.fileRWMode, "file-rw-mode", "raw", "file read/write output mode: raw or aggregate")
 	fs.DurationVar(&cfg.fileRWAggregateInterval, "file-rw-aggregate-interval", time.Second,
 		"file read/write aggregate window: 1s, 5s, 10s, 30s, or 60s")
@@ -100,6 +109,20 @@ func parseArgs(args []string) (runtimeConfig, error) {
 		return runtimeConfig{}, fmt.Errorf("--output-max-size must be greater than zero")
 	}
 	cfg.outputMaxSize = int64(outputMaxSize)
+	// Empty values preserve callers and configuration files created before this setting existed.
+	if strings.TrimSpace(ringbufSizeText) == "" {
+		ringbufSizeText = DefaultConfig().RingbufSize
+	}
+	ringbufSize, err := units.ParseBase2Bytes(ringbufSizeText)
+	if err != nil {
+		return runtimeConfig{}, fmt.Errorf("parse --ringbuf-size: %w", err)
+	}
+	size := int64(ringbufSize)
+	pageSize := int64(os.Getpagesize())
+	if size < pageSize || size > int64(^uint32(0)) || size&(size-1) != 0 || size%pageSize != 0 {
+		return runtimeConfig{}, fmt.Errorf("--ringbuf-size must be a power of two aligned to the system page (%d bytes), between one page and 2GB", pageSize)
+	}
+	cfg.ringbufSize = uint32(size)
 	if cfg.statsInterval < 0 {
 		return runtimeConfig{}, fmt.Errorf("--stats-interval cannot be negative")
 	}

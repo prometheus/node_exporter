@@ -1,7 +1,9 @@
 package securityaudit
 
 import (
+	"os"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -25,14 +27,55 @@ func TestParseConfig(t *testing.T) {
 	}
 }
 
-// TestParseConfigDefaults verifies the compatibility-preserving all-module and raw defaults.
+// TestParseConfigDefaults verifies compatibility defaults keep sensitive SSH capture opt-in.
 func TestParseConfigDefaults(t *testing.T) {
 	cfg, err := parseArgs(nil)
 	if err != nil {
 		t.Fatalf("parseConfig() error = %v", err)
 	}
-	if cfg.modules != allModules || cfg.outputMaxSize != 1024*1024*1024 || cfg.fileRWMode != "raw" || cfg.fileRWAggregateInterval != time.Second {
+	if cfg.modules != defaultModules || cfg.outputMaxSize != 1024*1024*1024 || cfg.fileRWMode != "raw" || cfg.fileRWAggregateInterval != time.Second {
 		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+	if cfg.modules.enabled(moduleSSH) {
+		t.Fatal("SSH module must remain explicit opt-in")
+	}
+	if cfg.ringbufSize != 16<<20 {
+		t.Fatalf("ringbufSize = %d, want %d", cfg.ringbufSize, 16<<20)
+	}
+}
+
+// TestParseConfigRingbufSize checks units, legacy defaults and the kernel map size constraints.
+func TestParseConfigRingbufSize(t *testing.T) {
+	for input, want := range map[string]uint32{
+		"": 16 << 20, "  ": 16 << 20,
+		"16MB": 16 << 20, "64MB": 64 << 20, "128MiB": 128 << 20, "2GB": 1 << 31,
+		strconv.Itoa(os.Getpagesize()) + "B": uint32(os.Getpagesize()),
+	} {
+		cfg, err := parseArgs([]string{"--ringbuf-size=" + input})
+		if err != nil || cfg.ringbufSize != want {
+			t.Fatalf("ringbufSize(%q) = %d, want %d, error=%v", input, cfg.ringbufSize, want, err)
+		}
+	}
+	for _, input := range []string{"0B", "-1MB", "3MB", "4GB", "8GB", "invalid", strconv.Itoa(os.Getpagesize()/2) + "B"} {
+		if _, err := parseArgs([]string{"--ringbuf-size=" + input}); err == nil {
+			t.Fatalf("invalid ringbuf size %q accepted", input)
+		}
+	}
+	legacy := DefaultConfig()
+	legacy.RingbufSize = ""
+	if cfg, err := parseConfig(legacy); err != nil || cfg.ringbufSize != 16<<20 {
+		t.Fatalf("legacy Config ringbufSize = %d, error=%v", cfg.ringbufSize, err)
+	}
+}
+
+// TestParseConfigAcceptsSSH verifies the sensitive terminal reader can be selected independently.
+func TestParseConfigAcceptsSSH(t *testing.T) {
+	cfg, err := parseArgs([]string{"--modules=ssh"})
+	if err != nil {
+		t.Fatalf("parseConfig() error = %v", err)
+	}
+	if cfg.modules != moduleSSH {
+		t.Fatalf("modules = %v, want ssh only", cfg.modules.names())
 	}
 }
 

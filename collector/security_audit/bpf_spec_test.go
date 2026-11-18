@@ -11,6 +11,21 @@ import (
 	"github.com/cilium/ebpf/asm"
 )
 
+// TestFileAggregationUses510Atomics catches LLVM folding ADD-zero into newer atomic OR/FETCH instructions.
+func TestFileAggregationUses510Atomics(t *testing.T) {
+	spec, err := loadBpf()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, program := range spec.Programs {
+		for _, instruction := range program.Instructions {
+			if instruction.OpCode.Class() == asm.StXClass && instruction.OpCode.Mode() == asm.XAddMode && instruction.Constant != 0 {
+				t.Fatalf("%s uses post-5.10 atomic opcode immediate=%d", name, instruction.Constant)
+			}
+		}
+	}
+}
+
 // TestPrepareBPFSpecSelectsModulePrograms verifies disabled module programs are removed before load.
 func TestPrepareBPFSpecSelectsModulePrograms(t *testing.T) {
 	tests := []struct {
@@ -25,6 +40,7 @@ func TestPrepareBPFSpecSelectsModulePrograms(t *testing.T) {
 		{"network v4", moduleNetwork, false, compatibilityProfile{networkBackend: networkBackendFexitV4},
 			[]string{"handle_inet_csk_accept_v4"}},
 		{"ops only", moduleOps, false, compatibilityProfile{}, []string{"handle_sys_enter", "handle_sys_exit"}},
+		{"ssh only", moduleSSH, false, compatibilityProfile{}, []string{"handle_ssh_process_fork", "handle_ssh_process_exit", "handle_ssh_process_exec", "handle_ssh_connection", "handle_ssh_remote_ip", "handle_ssh_remote_port", "handle_ssh_user", "handle_ssh_child", "handle_bash_parse_enter", "handle_bash_parse_return", "handle_zsh_parse_enter", "handle_zsh_parse_return"}},
 		{"proc only", moduleProc, false, compatibilityProfile{}, []string{"handle_process_exec", "handle_process_exit",
 			"handle_process_fork", "handle_sys_enter", "handle_sys_exit"}},
 		{"network fallback with internal pid scope", moduleNetwork, true,
@@ -45,6 +61,32 @@ func TestPrepareBPFSpecSelectsModulePrograms(t *testing.T) {
 			sort.Strings(test.want)
 			if !reflect.DeepEqual(got, test.want) {
 				t.Fatalf("programs = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+// TestPrepareBPFSpecSelectsBashLoop checks that only the return probe for the selected strategy loads.
+func TestPrepareBPFSpecSelectsBashLoop(t *testing.T) {
+	for _, test := range []struct {
+		profile    compatibilityProfile
+		want, omit string
+	}{
+		{compatibilityProfile{}, bashHelperReturnProgram, bashBoundedReturnProgram},
+		{compatibilityProfile{bashBoundedLoop: true}, bashBoundedReturnProgram, bashHelperReturnProgram},
+	} {
+		t.Run(test.want, func(t *testing.T) {
+			spec, err := prepareBPFSpec(moduleSSH, false, test.profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.Programs[test.want] == nil || spec.Programs[test.omit] != nil {
+				t.Fatalf("expected only %s and no %s", test.want, test.omit)
+			}
+			for _, hook := range sshUserHooks("bash", test.profile.bashReturnProgram()) {
+				if spec.Programs[hook.program] == nil {
+					t.Fatalf("Bash hook references unselected program %s", hook.program)
+				}
 			}
 		})
 	}
@@ -78,7 +120,10 @@ func TestBPFSpecContainsOnlyRequiredPrograms(t *testing.T) {
 	}
 	wanted := []string{"handle_process_fork", "handle_process_exec", "handle_process_exit",
 		"handle_sys_enter", "handle_sys_exit", "probe_trampoline",
+		"handle_ssh_process_fork", "handle_ssh_process_exit", "handle_ssh_process_exec", "handle_ssh_connection", "handle_ssh_remote_ip", "handle_ssh_remote_port", "handle_ssh_user", "handle_ssh_child", "handle_bash_parse_enter", "handle_bash_parse_return", "handle_zsh_parse_enter", "handle_zsh_parse_return",
+		bashBoundedReturnProgram,
 		"handle_inet_csk_accept_v2", "handle_inet_csk_accept_v4", "handle_inet_csk_accept_kretprobe"}
+	wanted = append(wanted, "handle_file_aggregate_flush")
 	wanted = append(wanted, fileTracingProgramNames...)
 	wanted = append(wanted, fileKprobeProgramNames...)
 	if len(spec.Programs) != len(wanted) {
@@ -103,6 +148,7 @@ func TestBPFSpecContainsOnlyRequiredPrograms(t *testing.T) {
 		{"exec", binary.Size(bpfExecEvent{}), binary.Size(wireExecEvent{})},
 		{"network", binary.Size(bpfNetworkEvent{}), binary.Size(wireNetworkEvent{})},
 		{"file", binary.Size(bpfFileEvent{}), binary.Size(wireFileEvent{})},
+		{"file aggregate", binary.Size(bpfFileAggregateEvent{}), binary.Size(wireFileAggregateEvent{})},
 		{"signal", binary.Size(bpfSignalEvent{}), binary.Size(wireSignalEvent{})},
 	}
 	for _, size := range sizes {

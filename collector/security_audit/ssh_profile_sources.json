@@ -1,0 +1,745 @@
+{
+  "formatVersion": 1,
+  "kernelMinimum": "5.10",
+  "entries": [
+    {
+      "distro": "CTyunOS",
+      "release": "23.01",
+      "arch": "amd64",
+      "programType": "bash",
+      "fetchStatus": "unavailable",
+      "parseStatus": "not_run",
+      "functionalStatus": "not_run",
+      "reason": "syntax error: line 1, column 0",
+      "officialRepositoryAttempt": "https://repo.ctyun.cn/hostos/ctyunos-23.01/everything/x86_64/os/repodata/repomd.xml"
+    },
+    {
+      "distro": "CTyunOS",
+      "release": "23.01",
+      "arch": "amd64",
+      "programType": "zsh",
+      "fetchStatus": "unavailable",
+      "parseStatus": "not_run",
+      "functionalStatus": "not_run",
+      "reason": "syntax error: line 1, column 0",
+      "officialRepositoryAttempt": "https://repo.ctyun.cn/hostos/ctyunos-23.01/everything/x86_64/os/repodata/repomd.xml"
+    },
+    {
+      "distro": "CTyunOS",
+      "release": "23.01",
+      "arch": "arm64",
+      "programType": "bash",
+      "fetchStatus": "unavailable",
+      "parseStatus": "not_run",
+      "functionalStatus": "not_run",
+      "reason": "HTTP Error 404: Not Found",
+      "officialRepositoryAttempt": "https://repo.ctyun.cn/hostos/ctyunos-23.01/everything/aarch64/os/repodata/repomd.xml"
+    },
+    {
+      "distro": "CTyunOS",
+      "release": "23.01",
+      "arch": "arm64",
+      "programType": "zsh",
+      "fetchStatus": "unavailable",
+      "parseStatus": "not_run",
+      "functionalStatus": "not_run",
+      "reason": "HTTP Error 404: Not Found",
+      "officialRepositoryAttempt": "https://repo.ctyun.cn/hostos/ctyunos-23.01/everything/aarch64/os/repodata/repomd.xml"
+    },
+    {
+      "distro": "Ubuntu",
+      "release": "22.04",
+      "arch": "amd64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.1-6ubuntu1",
+      "metadata": {
+        "url": "https://archive.ubuntu.com/ubuntu/dists/jammy/main/binary-amd64/Packages.xz",
+        "sha256": "37cb57f1554cbfa71c5a29ee9ffee18a9a8c1782bb0568e0874b7ff4ce8f9c11"
+      },
+      "binaryPackage": {
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/b/bash/bash_5.1-6ubuntu1_amd64.deb",
+        "sha256": "543fc0be88d2cf33ada88fe0cf82e1ec3fdcdd56e411dd2958eb3ef6e1a3d2fa"
+      },
+      "buildId": "33a5554034feb2af38e8c75872058883b2988bc5",
+      "debugFile": {
+        "url": "https://debuginfod.ubuntu.com/buildid/33a5554034feb2af38e8c75872058883b2988bc5/debuginfo",
+        "sha256": "28ac960a16b8afe6dce91c9741517b1785ccb11a107353e18dfe4050f6ad5676"
+      },
+      "candidateFile": "Ubuntu-22.04-amd64-bash.json",
+      "checkedAt": "2026-11-12T02:23:04.620049Z",
+      "parserAbi": "bash_lp64_v1",
+      "verificationReportSha256": "e2575878f910ca50c29ff3e1256f3f43aa0795a8829142fdc79fecdb8b7983a9",
+      "verificationReport": "profile_verification/Ubuntu-22.04-amd64-bash.json",
+      "verifiedKernels": [
+        "5.10.270"
+      ]
+    },
+    {
+      "distro": "Ubuntu",
+      "release": "22.04",
+      "arch": "amd64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.8.1-1",
+      "metadata": {
+        "url": "https://archive.ubuntu.com/ubuntu/dists/jammy/main/binary-amd64/Packages.xz",
+        "sha256": "37cb57f1554cbfa71c5a29ee9ffee18a9a8c1782bb0568e0874b7ff4ce8f9c11"
+      },
+      "binaryPackage": {
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/z/zsh/zsh_5.8.1-1_amd64.deb",
+        "sha256": "ca356353c30191c15d56afcb9519fc3d61534df876e29044b96bc102ed3e18ce"
+      },
+      "buildId": "c4ab791650ffd5f78ee2143648d8b343f3d21f70",
+      "debugFile": {
+        "url": "https://debuginfod.ubuntu.com/buildid/c4ab791650ffd5f78ee2143648d8b343f3d21f70/debuginfo",
+        "sha256": "af1235cac8bfff7c5500362f8a851f6bbe1d6d5af62dc708023877b9c2b84727"
+      },
+      "candidateFile": "Ubuntu-22.04-amd64-zsh.json",
+      "reason": "opts[INTERACTIVE] index/type unverified",
+      "checkedAt": "2026-11-12T02:23:06.951965Z"
+    },
+    {
+      "distro": "Ubuntu",
+      "release": "22.04",
+      "arch": "arm64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.1-6ubuntu1",
+      "metadata": {
+        "url": "https://ports.ubuntu.com/ubuntu-ports/dists/jammy/main/binary-arm64/Packages.xz",
+        "sha256": "b80d1f097198f4a2d80f84db0252263d902051a695040acbc085f033048bc9bb"
+      },
+      "binaryPackage": {
+        "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/b/bash/bash_5.1-6ubuntu1_arm64.deb",
+        "sha256": "a12687dbb1c51a0228da3a67548ae6a956c2447d46051006a5a8fa5958f01dbb"
+      },
+      "buildId": "4dadac332a3aaef2b0eca910734ed6f8834d0b9b",
+      "debugFile": {
+        "url": "https://debuginfod.ubuntu.com/buildid/4dadac332a3aaef2b0eca910734ed6f8834d0b9b/debuginfo",
+        "sha256": "0318e3cb0b230510ef3cb34d2163c2b9da29f61dc45aaedd74635c9d80d96401"
+      },
+      "candidateFile": "Ubuntu-22.04-arm64-bash.json",
+      "parserAbi": "bash_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:07.326889Z",
+      "verificationReportSha256": "e048e17931458e2629f4817e7f1f0625ea4e5d5d93c80fa656fa5b3578e095af",
+      "verificationReport": "profile_verification/Ubuntu-22.04-arm64-bash.json",
+      "verifiedKernels": [
+        "5.10.270",
+        "6.10.14-linuxkit"
+      ]
+    },
+    {
+      "distro": "Ubuntu",
+      "release": "22.04",
+      "arch": "arm64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.8.1-1",
+      "metadata": {
+        "url": "https://ports.ubuntu.com/ubuntu-ports/dists/jammy/main/binary-arm64/Packages.xz",
+        "sha256": "b80d1f097198f4a2d80f84db0252263d902051a695040acbc085f033048bc9bb"
+      },
+      "binaryPackage": {
+        "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/z/zsh/zsh_5.8.1-1_arm64.deb",
+        "sha256": "d3cce6a8f02345472fca2edb7562cf93da6ea9c5d2d63154cb901fcb80c6d77a"
+      },
+      "buildId": "1efac8f5823a4f2ed48e43af76af51d8430a6cbf",
+      "debugFile": {
+        "url": "https://debuginfod.ubuntu.com/buildid/1efac8f5823a4f2ed48e43af76af51d8430a6cbf/debuginfo",
+        "sha256": "51d66d1264917f90618f9521bdd4405687b3c0a815190e00bfd18c54c1acd137"
+      },
+      "candidateFile": "Ubuntu-22.04-arm64-zsh.json",
+      "reason": "opts[INTERACTIVE] index/type unverified",
+      "checkedAt": "2026-11-12T02:23:09.646053Z"
+    },
+    {
+      "distro": "Ubuntu",
+      "release": "24.04",
+      "arch": "amd64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.2.21-2ubuntu4",
+      "metadata": {
+        "url": "https://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages.xz",
+        "sha256": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451"
+      },
+      "binaryPackage": {
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/b/bash/bash_5.2.21-2ubuntu4_amd64.deb",
+        "sha256": "73de311a21e094e29ac01527d2b52226cc87fde0a5b57032902251b426d92c66"
+      },
+      "buildId": "2f77b36371c214e11670c7d9d92727e9a49f626b",
+      "debugFile": {
+        "url": "https://debuginfod.ubuntu.com/buildid/2f77b36371c214e11670c7d9d92727e9a49f626b/debuginfo",
+        "sha256": "56e2b294f15e5778cd959908a1c3b24e6f959e9c38689c02ad800bf92ca02f57"
+      },
+      "candidateFile": "Ubuntu-24.04-amd64-bash.json",
+      "checkedAt": "2026-11-12T02:23:10.079035Z",
+      "parserAbi": "bash_lp64_v1",
+      "verificationReportSha256": "fb383a7505f6f05cb00042053427a119ead18c7695fa20fcb3de2411a372cb10",
+      "verificationReport": "profile_verification/Ubuntu-24.04-amd64-bash.json",
+      "verifiedKernels": [
+        "5.10.270"
+      ]
+    },
+    {
+      "distro": "Ubuntu",
+      "release": "24.04",
+      "arch": "amd64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.9-6ubuntu2",
+      "metadata": {
+        "url": "https://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages.xz",
+        "sha256": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451"
+      },
+      "binaryPackage": {
+        "url": "https://archive.ubuntu.com/ubuntu/pool/main/z/zsh/zsh_5.9-6ubuntu2_amd64.deb",
+        "sha256": "bd5cc8dd3a01a6db38c0a815d75202c356a9c7f378674ba7bed9bc86dcba8af0"
+      },
+      "buildId": "b236212deb333b0d9ff6f6e2f48b149fc3ebfb15",
+      "debugFile": {
+        "url": "https://debuginfod.ubuntu.com/buildid/b236212deb333b0d9ff6f6e2f48b149fc3ebfb15/debuginfo",
+        "sha256": "6708035533ac55674b2ebc53bd88461d12b6ec019696f818973be3ad57d4f3ae"
+      },
+      "candidateFile": "Ubuntu-24.04-amd64-zsh.json",
+      "reason": "opts[INTERACTIVE] index/type unverified",
+      "checkedAt": "2026-11-12T02:23:12.62067Z"
+    },
+    {
+      "distro": "Ubuntu",
+      "release": "24.04",
+      "arch": "arm64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.2.21-2ubuntu4",
+      "metadata": {
+        "url": "https://ports.ubuntu.com/ubuntu-ports/dists/noble/main/binary-arm64/Packages.xz",
+        "sha256": "4a1901e6124fb0a111f5dffc8f5c14474f449e2ecfa71f2eaf0b29917edb53f9"
+      },
+      "binaryPackage": {
+        "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/b/bash/bash_5.2.21-2ubuntu4_arm64.deb",
+        "sha256": "1cb8aa182b8124a5304b5d5cf24300e295c9f6ff22a2565fcecae686c0492f09"
+      },
+      "buildId": "19ba98e53c9310cb99d28448871dfb5434a164cf",
+      "debugFile": {
+        "url": "https://debuginfod.ubuntu.com/buildid/19ba98e53c9310cb99d28448871dfb5434a164cf/debuginfo",
+        "sha256": "c06e7e2b99a86fd88742389e233f1b3c15820687abd0ecd351cb5947e2c638dc"
+      },
+      "candidateFile": "Ubuntu-24.04-arm64-bash.json",
+      "parserAbi": "bash_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:12.971786Z",
+      "verificationReportSha256": "90a6db099eda64f13df73484580a3bef28454c7620ce215ac1641ccb1b9712bd",
+      "verificationReport": "profile_verification/Ubuntu-24.04-arm64-bash.json",
+      "verifiedKernels": [
+        "5.10.270",
+        "6.10.14-linuxkit"
+      ]
+    },
+    {
+      "distro": "Ubuntu",
+      "release": "24.04",
+      "arch": "arm64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.9-6ubuntu2",
+      "metadata": {
+        "url": "https://ports.ubuntu.com/ubuntu-ports/dists/noble/main/binary-arm64/Packages.xz",
+        "sha256": "4a1901e6124fb0a111f5dffc8f5c14474f449e2ecfa71f2eaf0b29917edb53f9"
+      },
+      "binaryPackage": {
+        "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/z/zsh/zsh_5.9-6ubuntu2_arm64.deb",
+        "sha256": "3793dc77fa48800593cbef52339c6b3259faa845b0c2220bd64ea84861e548f6"
+      },
+      "buildId": "5f96616b6a14dcec203f4b92fe5ba4e4467535e0",
+      "debugFile": {
+        "url": "https://debuginfod.ubuntu.com/buildid/5f96616b6a14dcec203f4b92fe5ba4e4467535e0/debuginfo",
+        "sha256": "82344449a1fdde232b72f2facb2557b81d32f6e05ca1521dc31ccf4dd6802519"
+      },
+      "candidateFile": "Ubuntu-24.04-arm64-zsh.json",
+      "reason": "opts[INTERACTIVE] index/type unverified",
+      "checkedAt": "2026-11-12T02:23:15.411541Z"
+    },
+    {
+      "distro": "Debian",
+      "release": "11",
+      "arch": "amd64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.1-2+deb11u1",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/bullseye/main/binary-amd64/Packages.xz",
+        "sha256": "1c3405444297ead864711c18e64bce4810db63b48340a2f9d81182d9f235ad71"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/b/bash/bash_5.1-2+deb11u1_amd64.deb",
+        "sha256": "f702ef058e762d7208a9c83f6f6bbf02645533bfd615c54e8cdcce842cd57377"
+      },
+      "buildId": "31c321f9f0c1f86a379f7efaaeb75f707998f27f",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/31c321f9f0c1f86a379f7efaaeb75f707998f27f/debuginfo",
+        "sha256": "f81755fb1cf79443e5b20c65191c50c0779a0d320a1a5c82e70a2fd32a9c9054"
+      },
+      "candidateFile": "Debian-11-amd64-bash.json",
+      "parserAbi": "bash_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:15.855679Z",
+      "verificationReportSha256": "402def13440cb21105920615d7e18fd6c3bdcf96f14478067f3dba72a43d9383",
+      "verificationReport": "profile_verification/Debian-11-amd64-bash.json",
+      "verifiedKernels": [
+        "5.10.270"
+      ]
+    },
+    {
+      "distro": "Debian",
+      "release": "11",
+      "arch": "amd64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.8-6+deb11u1",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/bullseye/main/binary-amd64/Packages.xz",
+        "sha256": "1c3405444297ead864711c18e64bce4810db63b48340a2f9d81182d9f235ad71"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/z/zsh/zsh_5.8-6+deb11u1_amd64.deb",
+        "sha256": "0d42edeaeb806767bcfde72eb3c29aa34f5065db061e918a2b64ebb0a9821a80"
+      },
+      "buildId": "f5bfae3789ef0176bb3726b3b9eee63fcc2a37b2",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/f5bfae3789ef0176bb3726b3b9eee63fcc2a37b2/debuginfo",
+        "sha256": "3df9f2403ae088a3969bc843be383ba4162fc034877600cf72edcc9e046af0ea"
+      },
+      "candidateFile": "Debian-11-amd64-zsh.json",
+      "parserAbi": "zsh_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:17.484212Z",
+      "verificationReportSha256": "da9b9e28cadd04b277463d758c2922d07c6cdc867063ce983ede9fb95790db42",
+      "verificationReport": "profile_verification/Debian-11-amd64-zsh.json",
+      "verifiedKernels": [
+        "5.10.270"
+      ]
+    },
+    {
+      "distro": "Debian",
+      "release": "11",
+      "arch": "arm64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.1-2+deb11u1",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/bullseye/main/binary-arm64/Packages.xz",
+        "sha256": "71a52585dc5ca78e5d682e13fc702a077c2b14355bce020ab0ff94e4ef84107a"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/b/bash/bash_5.1-2+deb11u1_arm64.deb",
+        "sha256": "d7c7af5d86f43a885069408a89788f67f248e8124c682bb73936f33874e0611b"
+      },
+      "buildId": "96c22dfc3c74ccf4ba77d9cce6fc2c5e635456c1",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/96c22dfc3c74ccf4ba77d9cce6fc2c5e635456c1/debuginfo",
+        "sha256": "9df4a7960d469f21aaf4a87af93221dadb8a0cf87d3248716ee83aaaa1b05690"
+      },
+      "candidateFile": "Debian-11-arm64-bash.json",
+      "parserAbi": "bash_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:17.784308Z",
+      "verificationReportSha256": "b3ae2b1a6998ec6a8778cc9f8e36709d113a9315c71757e8a3e311957bb2d93c",
+      "verificationReport": "profile_verification/Debian-11-arm64-bash.json",
+      "verifiedKernels": [
+        "5.10.270",
+        "6.10.14-linuxkit"
+      ]
+    },
+    {
+      "distro": "Debian",
+      "release": "11",
+      "arch": "arm64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.8-6+deb11u1",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/bullseye/main/binary-arm64/Packages.xz",
+        "sha256": "71a52585dc5ca78e5d682e13fc702a077c2b14355bce020ab0ff94e4ef84107a"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/z/zsh/zsh_5.8-6+deb11u1_arm64.deb",
+        "sha256": "e3e5bba79517eb3296a2903c5134afaf43cb88bcf33fe08be4409b7f6d93122f"
+      },
+      "buildId": "21f3b7b144c806222762815a323930991cc2118d",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/21f3b7b144c806222762815a323930991cc2118d/debuginfo",
+        "sha256": "89171cb776ee3b9b9e186d2870f53789addca133969b1f491ada64a48c785379"
+      },
+      "candidateFile": "Debian-11-arm64-zsh.json",
+      "reason": "loop: parser direct call count=2, want exactly one",
+      "checkedAt": "2026-11-12T02:23:19.486334Z"
+    },
+    {
+      "distro": "Debian",
+      "release": "12",
+      "arch": "amd64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.2.15-2+b13",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/bookworm/main/binary-amd64/Packages.xz",
+        "sha256": "9e0b5aabb2465b3d2e7a7fe27f9913846277833f7a2826e7767acccff5b588c5"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/b/bash/bash_5.2.15-2+b13_amd64.deb",
+        "sha256": "82130bb6a560cd2a7234d8018baf73f188f5dd56413d5aa0accc987b2197a6a1"
+      },
+      "buildId": "82a0acb92e6288fb69856b6bab91f23854738fb9",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/82a0acb92e6288fb69856b6bab91f23854738fb9/debuginfo",
+        "sha256": "6baf0cb4de9dc5707b2c99616a151ab172e7ef8e54851642789d1aee6fbd5c5b"
+      },
+      "candidateFile": "Debian-12-amd64-bash.json",
+      "parserAbi": "bash_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:19.785119Z",
+      "verificationReportSha256": "1390ab2120faf12e94639743b66d2afa43558e125901d054944c6e725c0ef4a5",
+      "verificationReport": "profile_verification/Debian-12-amd64-bash.json",
+      "verifiedKernels": [
+        "5.10.270"
+      ]
+    },
+    {
+      "distro": "Debian",
+      "release": "12",
+      "arch": "amd64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.9-4+b15",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/bookworm/main/binary-amd64/Packages.xz",
+        "sha256": "9e0b5aabb2465b3d2e7a7fe27f9913846277833f7a2826e7767acccff5b588c5"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/z/zsh/zsh_5.9-4+b15_amd64.deb",
+        "sha256": "8362cc8bbb530d393950522dc8a9df5a860a61227d62ff669a7524056e6289a8"
+      },
+      "buildId": "ff291741c7ef5bfd27d5b61d166f16cfd8268796",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/ff291741c7ef5bfd27d5b61d166f16cfd8268796/debuginfo",
+        "sha256": "ad07f46141898678f8efa088f5b0c153487d3333a2d899497989ad8f4f7b5798"
+      },
+      "candidateFile": "Debian-12-amd64-zsh.json",
+      "reason": "opts[INTERACTIVE] index/type unverified",
+      "checkedAt": "2026-11-12T02:23:21.50606Z"
+    },
+    {
+      "distro": "Debian",
+      "release": "12",
+      "arch": "arm64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.2.15-2+b13",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/bookworm/main/binary-arm64/Packages.xz",
+        "sha256": "2ddb1737692e8c45c53e8d57c0ce4cd21c78c5703b830c3226b1423566a06c00"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/b/bash/bash_5.2.15-2+b13_arm64.deb",
+        "sha256": "fdb470b5ec1773b90014138bfc1deda4505c1c23e7f5731e8b527c636ac03385"
+      },
+      "buildId": "25c4cf0e7fd5222786280ededf14ef9f787bdb68",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/25c4cf0e7fd5222786280ededf14ef9f787bdb68/debuginfo",
+        "sha256": "2f5314f5378a9cc491be2120025a3affb21dbce2b178237cad00eb7d77b55b20"
+      },
+      "candidateFile": "Debian-12-arm64-bash.json",
+      "parserAbi": "bash_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:21.784275Z",
+      "verificationReportSha256": "c2ba9c492126bad2bf28c759d7f6268ac4e4bba7fb4527b06fb889e082110fd2",
+      "verificationReport": "profile_verification/Debian-12-arm64-bash.json",
+      "verifiedKernels": [
+        "5.10.270",
+        "6.10.14-linuxkit"
+      ]
+    },
+    {
+      "distro": "Debian",
+      "release": "12",
+      "arch": "arm64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.9-4+b15",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/bookworm/main/binary-arm64/Packages.xz",
+        "sha256": "2ddb1737692e8c45c53e8d57c0ce4cd21c78c5703b830c3226b1423566a06c00"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/z/zsh/zsh_5.9-4+b15_arm64.deb",
+        "sha256": "c6ef58b84ecc669776024866821c89d2247307f1fb6b174fcbe281ad58bfba90"
+      },
+      "buildId": "dc70df1220a16fe7616a464b85bc960e7abe9f2f",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/dc70df1220a16fe7616a464b85bc960e7abe9f2f/debuginfo",
+        "sha256": "7c061389580efe0051d2279167a3e8de7e814a94bc721d35a9f50d72ec836d01"
+      },
+      "candidateFile": "Debian-12-arm64-zsh.json",
+      "reason": "opts[INTERACTIVE] index/type unverified",
+      "checkedAt": "2026-11-12T02:23:23.546957Z"
+    },
+    {
+      "distro": "Debian",
+      "release": "13",
+      "arch": "amd64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.2.37-2+b10",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/Packages.xz",
+        "sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/b/bash/bash_5.2.37-2+b10_amd64.deb",
+        "sha256": "2fd7b04f1b7caa29c4e683f5216e6af354a41e3cdcf6e75394d7cda680f9ab82"
+      },
+      "buildId": "8b362acb36d9f6e7103ef8433c2141265908ac8f",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/8b362acb36d9f6e7103ef8433c2141265908ac8f/debuginfo",
+        "sha256": "ed1cbd81e2dc192260af13a9ac77093b2973d9b5eacb703db27b7b4a8465c6e9"
+      },
+      "candidateFile": "Debian-13-amd64-bash.json",
+      "parserAbi": "bash_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:23.840934Z",
+      "verificationReportSha256": "bb49524d61c8a68fcb793eaa0e9903b495a6fd37064fb6a17007a60808452f73",
+      "verificationReport": "profile_verification/Debian-13-amd64-bash.json",
+      "verifiedKernels": [
+        "5.10.270"
+      ]
+    },
+    {
+      "distro": "Debian",
+      "release": "13",
+      "arch": "amd64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.9-8+b24",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/trixie/main/binary-amd64/Packages.xz",
+        "sha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/z/zsh/zsh_5.9-8+b24_amd64.deb",
+        "sha256": "69791a2e667258a54449cfa01ad0d8d198a4c6e27f02f21c864d0545efe18966"
+      },
+      "buildId": "cfedf0e65e48b8aef47161dc410d48b1f2ea2e1b",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/cfedf0e65e48b8aef47161dc410d48b1f2ea2e1b/debuginfo",
+        "sha256": "42e1fe1ea3ea469afa52ef687b86b08b9401e846d1ac92c9be45406784a6f154"
+      },
+      "candidateFile": "Debian-13-amd64-zsh.json",
+      "reason": "opts[INTERACTIVE] index/type unverified",
+      "checkedAt": "2026-11-12T02:23:25.633872Z"
+    },
+    {
+      "distro": "Debian",
+      "release": "13",
+      "arch": "arm64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.2.37-2+b10",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/trixie/main/binary-arm64/Packages.xz",
+        "sha256": "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/b/bash/bash_5.2.37-2+b10_arm64.deb",
+        "sha256": "9e2d2b3646b250f53be79b6128d9cff5e99cc5ff4a8c84e58efab59ad9bb0ddc"
+      },
+      "buildId": "bea6a154d9a9158114ee0a2a439045596615df14",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/bea6a154d9a9158114ee0a2a439045596615df14/debuginfo",
+        "sha256": "f68f9eefc020fa331601a46f9645c3aa92251e080145af108a7b61981fa2c42f"
+      },
+      "candidateFile": "Debian-13-arm64-bash.json",
+      "parserAbi": "bash_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:25.91807Z",
+      "verificationReportSha256": "3d9fbff6e82834b6fabf56a53e24bb281cb99d85ce63b79a2766d94d3a01d180",
+      "verificationReport": "profile_verification/Debian-13-arm64-bash.json",
+      "verifiedKernels": [
+        "5.10.270",
+        "6.10.14-linuxkit"
+      ]
+    },
+    {
+      "distro": "Debian",
+      "release": "13",
+      "arch": "arm64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.9-8+b24",
+      "metadata": {
+        "url": "https://deb.debian.org/debian/dists/trixie/main/binary-arm64/Packages.xz",
+        "sha256": "be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd"
+      },
+      "binaryPackage": {
+        "url": "https://deb.debian.org/debian/pool/main/z/zsh/zsh_5.9-8+b24_arm64.deb",
+        "sha256": "9fd56d25916d2b706ca2d56295ae0f97c9510b24979cd9ecfd2faea71a66e013"
+      },
+      "buildId": "c74c9a9fe68a1f4b4730636f958b0780413fe276",
+      "debugFile": {
+        "url": "https://debuginfod.debian.net/buildid/c74c9a9fe68a1f4b4730636f958b0780413fe276/debuginfo",
+        "sha256": "6c391259c7e534b597eb9d9bd241e970168eac27418654411e3b3a8db588b306"
+      },
+      "candidateFile": "Debian-13-arm64-zsh.json",
+      "reason": "opts[INTERACTIVE] index/type unverified",
+      "checkedAt": "2026-11-12T02:23:27.686715Z"
+    },
+    {
+      "distro": "Fedora",
+      "release": "42",
+      "arch": "amd64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.2.37-1.fc42",
+      "metadata": {
+        "url": "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/repodata/repomd.xml",
+        "sha256": "a72f41f1e239f50a196621d20fd974cf51e142dc303990e1b46c8d815696cef1"
+      },
+      "binaryPackage": {
+        "url": "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/Packages/b/bash-5.2.37-1.fc42.x86_64.rpm",
+        "sha256": "7650a95af971701c0a3219c076cd87bd248a6294dc4633f775b518fc11f35eef"
+      },
+      "buildId": "707a1c670cd72f8e55ffedfbe94ea98901b7ce3a",
+      "debugFile": {
+        "url": "https://debuginfod.fedoraproject.org/buildid/707a1c670cd72f8e55ffedfbe94ea98901b7ce3a/debuginfo",
+        "sha256": "8daa0b945a282eeb4ac9793976bfc7a710e91b12d2e4a126d7e1211a5b223fe3"
+      },
+      "candidateFile": "Fedora-42-amd64-bash.json",
+      "parserAbi": "bash_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:27.896962Z",
+      "verificationReportSha256": "653e3b985c5dda2347d8e48d417c91e0074038bd07e37b0755d4f416f9d88b87",
+      "verificationReport": "profile_verification/Fedora-42-amd64-bash.json",
+      "verifiedKernels": [
+        "5.10.270"
+      ]
+    },
+    {
+      "distro": "Fedora",
+      "release": "42",
+      "arch": "amd64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.9-16.fc42",
+      "metadata": {
+        "url": "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/repodata/repomd.xml",
+        "sha256": "a72f41f1e239f50a196621d20fd974cf51e142dc303990e1b46c8d815696cef1"
+      },
+      "binaryPackage": {
+        "url": "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os/Packages/z/zsh-5.9-16.fc42.x86_64.rpm",
+        "sha256": "75f9e2df05cf87379e62f7f1fd503eed8f60c15fed95195319f8536efee8da19"
+      },
+      "buildId": "f1220de83aa8810656f38b798ee20782db771e95",
+      "debugFile": {
+        "url": "https://debuginfod.fedoraproject.org/buildid/f1220de83aa8810656f38b798ee20782db771e95/debuginfo",
+        "sha256": "517da348cb8be3f83fb146b5d69dfb5c885cc1446f79132aba082be7eb5b58a1"
+      },
+      "candidateFile": "Fedora-42-amd64-zsh.json",
+      "reason": "opts[INTERACTIVE] index/type unverified",
+      "checkedAt": "2026-11-12T02:23:28.165444Z"
+    },
+    {
+      "distro": "Fedora",
+      "release": "42",
+      "arch": "arm64",
+      "programType": "bash",
+      "fetchStatus": "downloaded",
+      "parseStatus": "success",
+      "functionalStatus": "passed",
+      "packageVersion": "5.2.37-1.fc42",
+      "metadata": {
+        "url": "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/aarch64/os/repodata/repomd.xml",
+        "sha256": "e0b084c2b68ce8365acbc6f76456be2dc28363b1a8f48441f13ddc37c13377b4"
+      },
+      "binaryPackage": {
+        "url": "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/aarch64/os/Packages/b/bash-5.2.37-1.fc42.aarch64.rpm",
+        "sha256": "f0af956d26d47abe34b5795275d271167b94bd1f0274cf3a434ee3d0bcc4a850"
+      },
+      "buildId": "11dc8cd87b01714abd2e9d9a2462641f20d5df9b",
+      "debugFile": {
+        "url": "https://debuginfod.fedoraproject.org/buildid/11dc8cd87b01714abd2e9d9a2462641f20d5df9b/debuginfo",
+        "sha256": "f24d589daccb02746b32c769893dfce163025f3e323623be290976ca729337e3"
+      },
+      "candidateFile": "Fedora-42-arm64-bash.json",
+      "parserAbi": "bash_lp64_v1",
+      "checkedAt": "2026-11-12T02:23:28.245711Z",
+      "verificationReportSha256": "7ce1455723b48fe2324eff3b7d97a3932c969291604879a38ee07045f3fcc4ba",
+      "verificationReport": "profile_verification/Fedora-42-arm64-bash.json",
+      "verifiedKernels": [
+        "5.10.270",
+        "6.10.14-linuxkit"
+      ]
+    },
+    {
+      "distro": "Fedora",
+      "release": "42",
+      "arch": "arm64",
+      "programType": "zsh",
+      "fetchStatus": "downloaded",
+      "parseStatus": "failed",
+      "functionalStatus": "not_run",
+      "packageVersion": "5.9-16.fc42",
+      "metadata": {
+        "url": "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/aarch64/os/repodata/repomd.xml",
+        "sha256": "e0b084c2b68ce8365acbc6f76456be2dc28363b1a8f48441f13ddc37c13377b4"
+      },
+      "binaryPackage": {
+        "url": "https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/aarch64/os/Packages/z/zsh-5.9-16.fc42.aarch64.rpm",
+        "sha256": "2021030abc5238fee10784127b65121a39c894618111ada520e7c23e4b605569"
+      },
+      "buildId": "299252034fad6fd84cf53c2e62868d85a7cae8c6",
+      "debugFile": {
+        "url": "https://debuginfod.fedoraproject.org/buildid/299252034fad6fd84cf53c2e62868d85a7cae8c6/debuginfo",
+        "sha256": "14c71eccf3bbe4c39e6c276cc830d8da805615be78a749d595c31087262a0946"
+      },
+      "candidateFile": "Fedora-42-arm64-zsh.json",
+      "reason": "opts[INTERACTIVE] index/type unverified",
+      "checkedAt": "2026-11-12T02:23:28.544816Z"
+    }
+  ]
+}

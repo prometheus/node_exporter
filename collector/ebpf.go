@@ -2,8 +2,10 @@ package collector
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	stdlog "log"
+	"strings"
 
 	"github.com/alecthomas/kingpin/v2"
 	securityaudit "github.com/chaolihf/node_exporter/collector/security_audit"
@@ -14,6 +16,26 @@ import (
 
 var ebpfDefaultConfig = securityaudit.DefaultConfig()
 
+const defaultEBPFFileOutput = "ebpf-collecotr.log"
+
+type ebpfFileConfig struct {
+	Enable                  *bool   `json:"enable"`
+	PIDs                    *string `json:"pids"`
+	Modules                 *string `json:"modules"`
+	Output                  *string `json:"output"`
+	OutputMaxSize           *string `json:"outputMaxSize"`
+	RingbufSize             *string `json:"ringbufSize"`
+	StatsInterval           *string `json:"statsInterval"`
+	FileRWMode              *string `json:"fileRWMode"`
+	FileRWAggregateInterval *string `json:"fileRWAggregateInterval"`
+}
+
+type nodeExporterFileConfig struct {
+	EBPF json.RawMessage `json:"ebpf"`
+}
+
+var ebpfConfigOverride *securityaudit.Config
+
 var (
 	ebpfPIDs = kingpin.Flag(
 		"collector.ebpf.pids",
@@ -21,7 +43,7 @@ var (
 	).Default(ebpfDefaultConfig.PIDs).String()
 	ebpfModules = kingpin.Flag(
 		"collector.ebpf.modules",
-		"Enabled security audit modules: proc,file,network,ops.",
+		"Enabled security audit modules: proc,file,network,ops,ssh. SSH command capture is opt-in.",
 	).Default(ebpfDefaultConfig.Modules).String()
 	ebpfOutput = kingpin.Flag(
 		"collector.ebpf.output",
@@ -31,6 +53,10 @@ var (
 		"collector.ebpf.output-max-size",
 		"Maximum size of each JSON Lines output shard; units use binary multipliers.",
 	).Default(ebpfDefaultConfig.OutputMaxSize).String()
+	ebpfRingbufSize = kingpin.Flag(
+		"collector.ebpf.ringbuf-size",
+		"Shared event RingBuffer capacity; a page-aligned power of two, e.g. 64MB.",
+	).Default(ebpfDefaultConfig.RingbufSize).String()
 	ebpfStatsInterval = kingpin.Flag(
 		"collector.ebpf.stats-interval",
 		"Kernel statistics interval; 0 disables periodic output.",
@@ -63,6 +89,66 @@ func init() {
 	registerCollector("ebpf", defaultDisabled, newEBPFCollector)
 }
 
+// ConfigureEBPFConfig reads the optional eBPF section from config.json and applies it before collectors start.
+func ConfigureEBPFConfig(content []byte) error {
+	fileConfig := nodeExporterFileConfig{}
+	if err := json.Unmarshal(content, &fileConfig); err != nil {
+		return fmt.Errorf("parse eBPF config: %w", err)
+	}
+	if len(fileConfig.EBPF) == 0 || string(fileConfig.EBPF) == "null" {
+		return nil
+	}
+	activation := struct {
+		Enable *bool `json:"enable"`
+	}{}
+	if err := json.Unmarshal(fileConfig.EBPF, &activation); err != nil {
+		return fmt.Errorf("parse eBPF enable setting: %w", err)
+	}
+	if activation.Enable == nil || !*activation.Enable {
+		return nil
+	}
+	configured := ebpfFileConfig{}
+	if err := json.Unmarshal(fileConfig.EBPF, &configured); err != nil {
+		return fmt.Errorf("parse enabled eBPF config: %w", err)
+	}
+
+	// Config-file mode is a complete configuration source: omitted fields use built-in defaults, not CLI values.
+	cfg := securityaudit.DefaultConfig()
+	cfg.Output = defaultEBPFFileOutput
+	if configured.PIDs != nil {
+		cfg.PIDs = *configured.PIDs
+	}
+	if configured.Modules != nil {
+		cfg.Modules = *configured.Modules
+	}
+	if configured.Output != nil && strings.TrimSpace(*configured.Output) != "" {
+		cfg.Output = *configured.Output
+	}
+	if configured.OutputMaxSize != nil {
+		cfg.OutputMaxSize = *configured.OutputMaxSize
+	}
+	if configured.RingbufSize != nil {
+		cfg.RingbufSize = *configured.RingbufSize
+	}
+	if configured.StatsInterval != nil {
+		cfg.StatsInterval = *configured.StatsInterval
+	}
+	if configured.FileRWMode != nil {
+		cfg.FileRWMode = *configured.FileRWMode
+	}
+	if configured.FileRWAggregateInterval != nil {
+		cfg.FileRWAggregateInterval = *configured.FileRWAggregateInterval
+	}
+
+	enabled, ok := collectorState["ebpf"]
+	if !ok || enabled == nil {
+		return fmt.Errorf("eBPF collector is not registered")
+	}
+	ebpfConfigOverride = &cfg
+	*enabled = true
+	return nil
+}
+
 // newEBPFCollector validates and starts eBPF only after the default-disabled collector is enabled.
 func newEBPFCollector(logger kitlog.Logger) (Collector, error) {
 	cfg := securityaudit.Config{
@@ -70,9 +156,13 @@ func newEBPFCollector(logger kitlog.Logger) (Collector, error) {
 		Modules:                 *ebpfModules,
 		Output:                  *ebpfOutput,
 		OutputMaxSize:           *ebpfOutputMaxSize,
+		RingbufSize:             *ebpfRingbufSize,
 		StatsInterval:           *ebpfStatsInterval,
 		FileRWMode:              *ebpfFileRWMode,
 		FileRWAggregateInterval: *ebpfFileRWAggregateInterval,
+	}
+	if ebpfConfigOverride != nil {
+		cfg = *ebpfConfigOverride
 	}
 	stdlibLogger := stdlog.New(kitlog.NewStdlibAdapter(logger), "", 0)
 	runtime, err := startEBPFRuntime(context.Background(), cfg, stdlibLogger)

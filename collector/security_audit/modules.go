@@ -14,8 +14,10 @@ const (
 	moduleFile
 	moduleNetwork
 	moduleOps
+	moduleSSH
 
-	allModules = moduleProc | moduleFile | moduleNetwork | moduleOps
+	defaultModules = moduleProc | moduleFile | moduleNetwork | moduleOps
+	allModules     = defaultModules | moduleSSH
 )
 
 type moduleDefinition struct {
@@ -38,6 +40,19 @@ var moduleRegistry = []moduleDefinition{
 	}},
 	{name: "network", flag: moduleNetwork, events: "inet_csk_accept", btfFunctions: []string{"inet_csk_accept"}},
 	{name: "ops", flag: moduleOps, events: "unlink,directory_remove,signal_send"},
+	{name: "ssh", flag: moduleSSH, events: "command", programs: []string{
+		"handle_ssh_process_fork",
+		"handle_ssh_process_exit",
+		"handle_ssh_process_exec",
+		"handle_ssh_connection",
+		"handle_ssh_remote_ip",
+		"handle_ssh_remote_port",
+		"handle_ssh_user",
+		"handle_ssh_child",
+		"handle_bash_parse_enter",
+		"handle_zsh_parse_enter",
+		"handle_zsh_parse_return",
+	}},
 }
 
 var fileTracingProgramNames = []string{
@@ -76,7 +91,11 @@ func selectedProgramNames(modules moduleSet, pidScopeEnabled bool,
 			selected[name] = true
 		}
 	}
+	if modules.enabled(moduleSSH) {
+		selected[profile.bashReturnProgram()] = true
+	}
 	if modules.enabled(moduleFile) {
+		selected["handle_file_aggregate_flush"] = true
 		programs := fileTracingProgramNames
 		if profile.fileBackend == fileBackendKprobe {
 			programs = fileKprobeProgramNames
