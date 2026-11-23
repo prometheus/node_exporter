@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	stdlog "log"
+	"reflect"
 	"testing"
 
 	"github.com/alecthomas/kingpin/v2"
@@ -40,6 +41,7 @@ func TestEBPFFlagsRegistered(t *testing.T) {
 		"collector.ebpf.modules",
 		"collector.ebpf.output",
 		"collector.ebpf.output-max-size",
+		"collector.ebpf.output-retention-days",
 		"collector.ebpf.ringbuf-size",
 		"collector.ebpf.stats-interval",
 		"collector.ebpf.file-rw-mode",
@@ -70,6 +72,7 @@ func TestDisabledEBPFDoesNotValidateAuxiliaryFlags(t *testing.T) {
 	*ebpfModules = "unknown"
 	*ebpfOutput = ""
 	*ebpfOutputMaxSize = "not-a-size"
+	*ebpfOutputRetentionDays = "not-a-day-count"
 	*ebpfRingbufSize = "not-a-size"
 	*ebpfStatsInterval = "not-a-duration"
 	*ebpfFileRWMode = "unknown"
@@ -99,6 +102,7 @@ func TestNewEBPFCollectorPassesNamespacedSettings(t *testing.T) {
 	*ebpfModules = "proc,network"
 	*ebpfOutput = "audit.jsonl"
 	*ebpfOutputMaxSize = "512MB"
+	*ebpfOutputRetentionDays = "7"
 	*ebpfRingbufSize = "64MB"
 	*ebpfStatsInterval = "2s"
 	*ebpfFileRWMode = "aggregate"
@@ -116,12 +120,13 @@ func TestNewEBPFCollectorPassesNamespacedSettings(t *testing.T) {
 	if err := created.Update(make(chan prometheus.Metric)); err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
+	retentionDays := "7"
 	want := securityaudit.Config{
 		PIDs: "42,7", Modules: "proc,network", Output: "audit.jsonl", OutputMaxSize: "512MB", StatsInterval: "2s",
-		RingbufSize: "64MB",
-		FileRWMode:  "aggregate", FileRWAggregateInterval: "10s",
+		RingbufSize: "64MB", OutputRetentionDays: &retentionDays,
+		FileRWMode: "aggregate", FileRWAggregateInterval: "10s",
 	}
-	if received != want {
+	if !reflect.DeepEqual(received, want) {
 		t.Fatalf("config = %#v, want %#v", received, want)
 	}
 }
@@ -133,6 +138,7 @@ func TestConfigureEBPFConfigOverridesCLI(t *testing.T) {
 	*ebpfPIDs = "999"
 	*ebpfModules = "ops"
 	*ebpfOutput = "cli.jsonl"
+	*ebpfOutputRetentionDays = "30"
 	*ebpfRingbufSize = "128MB"
 
 	content := []byte(`{
@@ -142,6 +148,7 @@ func TestConfigureEBPFConfigOverridesCLI(t *testing.T) {
 			"modules": "proc,network",
 			"output": "config.log",
 			"outputMaxSize": "512MB",
+			"outputRetentionDays": 7,
 			"ringbufSize": "64MB",
 			"statsInterval": "2s",
 			"fileRWMode": "aggregate",
@@ -163,12 +170,13 @@ func TestConfigureEBPFConfigOverridesCLI(t *testing.T) {
 	if _, err := newEBPFCollector(kitlog.NewNopLogger()); err != nil {
 		t.Fatalf("newEBPFCollector() error = %v", err)
 	}
+	retentionDays := "7"
 	want := securityaudit.Config{
 		PIDs: "42,7", Modules: "proc,network", Output: "config.log", OutputMaxSize: "512MB", StatsInterval: "2s",
-		RingbufSize: "64MB",
-		FileRWMode:  "aggregate", FileRWAggregateInterval: "10s",
+		RingbufSize: "64MB", OutputRetentionDays: &retentionDays,
+		FileRWMode: "aggregate", FileRWAggregateInterval: "10s",
 	}
-	if received != want {
+	if !reflect.DeepEqual(received, want) {
 		t.Fatalf("config = %#v, want %#v", received, want)
 	}
 }
@@ -179,11 +187,12 @@ func TestConfigureEBPFConfigUsesDefaults(t *testing.T) {
 	*ebpfPIDs = "999"
 	*ebpfModules = "ssh"
 	*ebpfOutputMaxSize = "2GB"
+	*ebpfOutputRetentionDays = "30"
 	*ebpfRingbufSize = "128MB"
 
 	for name, content := range map[string][]byte{
 		"missing": []byte(`{"ebpf":{"enable":true}}`),
-		"null":    []byte(`{"ebpf":{"enable":true,"output":null}}`),
+		"null":    []byte(`{"ebpf":{"enable":true,"output":null,"outputRetentionDays":null}}`),
 		"blank":   []byte(`{"ebpf":{"enable":true,"output":"  "}}`),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -216,6 +225,7 @@ func TestConfigureEBPFConfigDisabledPreservesCLI(t *testing.T) {
 		[]byte(`{"process":{"enable":1}}`),
 		[]byte(`{"ebpf":{"enable":false,"output":42}}`),
 		[]byte(`{"ebpf":{"enable":false,"ringbufSize":42}}`),
+		[]byte(`{"ebpf":{"enable":false,"outputRetentionDays":"invalid"}}`),
 	} {
 		if err := ConfigureEBPFConfig(content); err != nil {
 			t.Fatalf("ConfigureEBPFConfig() error = %v", err)
@@ -227,14 +237,22 @@ func TestConfigureEBPFConfigDisabledPreservesCLI(t *testing.T) {
 }
 
 // TestConfigureEBPFConfigRejectsWrongTypes verifies malformed eBPF fields do not replace CLI state.
-func TestConfigureEBPFConfigRejectsWrongTypes(t *testing.T) {
+func TestConfigureEBPFConfigRejectsInvalidFields(t *testing.T) {
 	restoreEBPFTestState(t)
 	*collectorState["ebpf"] = false
 	ebpfConfigOverride = nil
 
-	for _, content := range []string{`{"ebpf":{"enable":true,"output":42}}`, `{"ebpf":{"enable":true,"ringbufSize":42}}`} {
+	for _, content := range []string{
+		`{"ebpf":{"enable":true,"output":42}}`,
+		`{"ebpf":{"enable":true,"ringbufSize":42}}`,
+		`{"ebpf":{"enable":true,"outputRetentionDays":"3"}}`,
+		`{"ebpf":{"enable":true,"outputRetentionDays":1.5}}`,
+		`{"ebpf":{"enable":true,"outputRetentionDays":0}}`,
+		`{"ebpf":{"enable":true,"outputRetentionDays":-1}}`,
+		`{"ebpf":{"enable":true,"outputRetentionDays":2147483648}}`,
+	} {
 		if err := ConfigureEBPFConfig([]byte(content)); err == nil {
-			t.Fatal("ConfigureEBPFConfig() accepted a non-string size or output")
+			t.Fatalf("ConfigureEBPFConfig() accepted invalid configuration %s", content)
 		}
 	}
 	if *collectorState["ebpf"] || ebpfConfigOverride != nil {
@@ -273,6 +291,7 @@ func restoreEBPFTestState(t *testing.T) {
 	originalStart := startEBPFRuntime
 	originalOverride := ebpfConfigOverride
 	originalEnabled := *collectorState["ebpf"]
+	originalRetentionDays := *ebpfOutputRetentionDays
 	original := securityaudit.Config{
 		PIDs: *ebpfPIDs, Modules: *ebpfModules, Output: *ebpfOutput, OutputMaxSize: *ebpfOutputMaxSize, StatsInterval: *ebpfStatsInterval,
 		RingbufSize: *ebpfRingbufSize,
@@ -286,6 +305,7 @@ func restoreEBPFTestState(t *testing.T) {
 		*ebpfModules = original.Modules
 		*ebpfOutput = original.Output
 		*ebpfOutputMaxSize = original.OutputMaxSize
+		*ebpfOutputRetentionDays = originalRetentionDays
 		*ebpfRingbufSize = original.RingbufSize
 		*ebpfStatsInterval = original.StatsInterval
 		*ebpfFileRWMode = original.FileRWMode

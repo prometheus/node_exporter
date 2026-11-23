@@ -44,3 +44,6 @@ cmd/*
 !dist/
 !cmd/node_exporter/
 !cmd/node_exporter/main.go
+!cmd/ssh_profile/
+!cmd/ssh_profile/main.go
+/dist/ssh-profile/

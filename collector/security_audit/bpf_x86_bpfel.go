@@ -12,6 +12,20 @@ import (
 	"github.com/cilium/ebpf"
 )
 
+type bpfBashAstStack struct {
+	Count uint32
+	Total uint32
+	Nodes uint32
+	_     [4]byte
+	Tasks [256]struct {
+		Address uint64
+		Parent  uint16
+		Slot    uint8
+		Kind    uint8
+		_       [4]byte
+	}
+}
+
 type bpfExecEvent struct {
 	Header struct {
 		TimestampNs uint64
@@ -38,6 +52,54 @@ type bpfExecPending struct {
 	ArgvBytes       uint32
 	Argv            [4096]int8
 	VerifierPadding [256]int8
+}
+
+type bpfFileAggregateControl struct {
+	MinWindowNs   uint64
+	LastRequestId uint64
+	LastResult    uint32
+	Reserved      uint32
+}
+
+type bpfFileAggregateEvent struct {
+	Header struct {
+		TimestampNs uint64
+		EventType   uint32
+		Pid         uint32
+		Tid         uint32
+		Uid         uint32
+		Gid         uint32
+		Comm        [16]int8
+		Padding     uint32
+	}
+	WindowStartNs uint64
+	WindowEndNs   uint64
+	Device        uint64
+	Inode         uint64
+	Operations    uint64
+	Bytes         uint64
+	PathOffset    uint32
+	PathResolved  uint8
+	Reserved      [3]uint8
+	Path          [512]int8
+}
+
+type bpfFileAggregateKey struct {
+	WindowStartNs uint64
+	Device        uint64
+	Inode         uint64
+	Pid           uint32
+	EventType     uint32
+}
+
+type bpfFileAggregateRequest struct {
+	Key       bpfFileAggregateKey
+	RequestId uint64
+}
+
+type bpfFileAggregateValue struct {
+	Writers uint64
+	Event   bpfFileAggregateEvent
 }
 
 type bpfFileEvent struct {
@@ -160,6 +222,85 @@ type bpfSignalEvent struct {
 	Reserved    [7]uint8
 }
 
+type bpfSshBinaryKey struct {
+	Device uint64
+	Inode  uint64
+}
+
+type bpfSshBtrfsLayout struct {
+	Enabled        uint32
+	VfsInodeOffset uint32
+	RootOffset     uint32
+	AnonDevOffset  uint32
+}
+
+type bpfSshCommandEvent struct {
+	Header struct {
+		TimestampNs uint64
+		EventType   uint32
+		Pid         uint32
+		Tid         uint32
+		Uid         uint32
+		Gid         uint32
+		Comm        [16]int8
+		Padding     uint32
+	}
+	Session       bpfSshSession
+	CommandId     uint64
+	Source        uint32
+	ChunkIndex    uint32
+	CapturedBytes uint32
+	Flags         uint32
+	Data          [4096]int8
+}
+
+type bpfSshControlEvent struct {
+	Header struct {
+		TimestampNs uint64
+		EventType   uint32
+		Pid         uint32
+		Tid         uint32
+		Uid         uint32
+		Gid         uint32
+		Comm        [16]int8
+		Padding     uint32
+	}
+	SubjectPid uint32
+	ParentPid  uint32
+}
+
+type bpfSshInputCall struct {
+	Caller   uint64
+	Result   uint64
+	Source   uint32
+	Reserved uint32
+}
+
+type bpfSshParserProfile struct {
+	Entry       uint64
+	Caller      uint64
+	Interactive uint64
+	Sourcelevel uint64
+	Result      uint64
+	Source      uint32
+	Reserved    uint32
+}
+
+type bpfSshSession struct {
+	StartTicks        uint64
+	SessionStartTicks uint64
+	SocketInode       uint64
+	Netns             uint64
+	SshdPid           uint32
+	SocketFd          int32
+	SessionPid        uint32
+	LoginUid          uint32
+	RemotePort        uint32
+	HaveUser          uint32
+	Username          [64]int8
+	RemoteIp          [48]int8
+}
+
 type bpfSyscallPending struct {
 	Kind            uint32
 	SyscallKind     uint32
@@ -225,8 +366,12 @@ type bpfSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type bpfProgramSpecs struct {
+	HandleBashParseEnter            *ebpf.ProgramSpec `ebpf:"handle_bash_parse_enter"`
+	HandleBashParseReturn           *ebpf.ProgramSpec `ebpf:"handle_bash_parse_return"`
+	HandleBashParseReturnBounded    *ebpf.ProgramSpec `ebpf:"handle_bash_parse_return_bounded"`
 	HandleDoFilpOpen                *ebpf.ProgramSpec `ebpf:"handle_do_filp_open"`
 	HandleDoFilpOpenKretprobe       *ebpf.ProgramSpec `ebpf:"handle_do_filp_open_kretprobe"`
+	HandleFileAggregateFlush        *ebpf.ProgramSpec `ebpf:"handle_file_aggregate_flush"`
 	HandleFilpClose                 *ebpf.ProgramSpec `ebpf:"handle_filp_close"`
 	HandleFilpCloseKprobe           *ebpf.ProgramSpec `ebpf:"handle_filp_close_kprobe"`
 	HandleInetCskAcceptKretprobe    *ebpf.ProgramSpec `ebpf:"handle_inet_csk_accept_kretprobe"`
@@ -239,6 +384,14 @@ type bpfProgramSpecs struct {
 	HandleRwVerifyAreaKprobe        *ebpf.ProgramSpec `ebpf:"handle_rw_verify_area_kprobe"`
 	HandleSecurityFileOpen          *ebpf.ProgramSpec `ebpf:"handle_security_file_open"`
 	HandleSecurityFilePermission    *ebpf.ProgramSpec `ebpf:"handle_security_file_permission"`
+	HandleSshChild                  *ebpf.ProgramSpec `ebpf:"handle_ssh_child"`
+	HandleSshConnection             *ebpf.ProgramSpec `ebpf:"handle_ssh_connection"`
+	HandleSshProcessExec            *ebpf.ProgramSpec `ebpf:"handle_ssh_process_exec"`
+	HandleSshProcessExit            *ebpf.ProgramSpec `ebpf:"handle_ssh_process_exit"`
+	HandleSshProcessFork            *ebpf.ProgramSpec `ebpf:"handle_ssh_process_fork"`
+	HandleSshRemoteIp               *ebpf.ProgramSpec `ebpf:"handle_ssh_remote_ip"`
+	HandleSshRemotePort             *ebpf.ProgramSpec `ebpf:"handle_ssh_remote_port"`
+	HandleSshUser                   *ebpf.ProgramSpec `ebpf:"handle_ssh_user"`
 	HandleSysEnter                  *ebpf.ProgramSpec `ebpf:"handle_sys_enter"`
 	HandleSysExit                   *ebpf.ProgramSpec `ebpf:"handle_sys_exit"`
 	HandleVfsIterReadEnter          *ebpf.ProgramSpec `ebpf:"handle_vfs_iter_read_enter"`
@@ -265,6 +418,8 @@ type bpfProgramSpecs struct {
 	HandleVfsWritevEnterKprobe      *ebpf.ProgramSpec `ebpf:"handle_vfs_writev_enter_kprobe"`
 	HandleVfsWritevExit             *ebpf.ProgramSpec `ebpf:"handle_vfs_writev_exit"`
 	HandleVfsWritevExitKretprobe    *ebpf.ProgramSpec `ebpf:"handle_vfs_writev_exit_kretprobe"`
+	HandleZshParseEnter             *ebpf.ProgramSpec `ebpf:"handle_zsh_parse_enter"`
+	HandleZshParseReturn            *ebpf.ProgramSpec `ebpf:"handle_zsh_parse_return"`
 	ProbeTrampoline                 *ebpf.ProgramSpec `ebpf:"probe_trampoline"`
 }
 
@@ -272,31 +427,46 @@ type bpfProgramSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type bpfMapSpecs struct {
-	AllowedPids     *ebpf.MapSpec `ebpf:"allowed_pids"`
-	ConfigMap       *ebpf.MapSpec `ebpf:"config_map"`
-	Events          *ebpf.MapSpec `ebpf:"events"`
-	IoScratch       *ebpf.MapSpec `ebpf:"io_scratch"`
-	PendingExecs    *ebpf.MapSpec `ebpf:"pending_execs"`
-	PendingReads    *ebpf.MapSpec `ebpf:"pending_reads"`
-	PendingSyscalls *ebpf.MapSpec `ebpf:"pending_syscalls"`
-	PendingWrites   *ebpf.MapSpec `ebpf:"pending_writes"`
-	ProcessContexts *ebpf.MapSpec `ebpf:"process_contexts"`
-	Stats           *ebpf.MapSpec `ebpf:"stats"`
-	SyscallScratch  *ebpf.MapSpec `ebpf:"syscall_scratch"`
+	AllowedPids             *ebpf.MapSpec `ebpf:"allowed_pids"`
+	ConfigMap               *ebpf.MapSpec `ebpf:"config_map"`
+	Events                  *ebpf.MapSpec `ebpf:"events"`
+	FileAggregateControlMap *ebpf.MapSpec `ebpf:"file_aggregate_control_map"`
+	FileAggregateScratch    *ebpf.MapSpec `ebpf:"file_aggregate_scratch"`
+	FileAggregates          *ebpf.MapSpec `ebpf:"file_aggregates"`
+	IoScratch               *ebpf.MapSpec `ebpf:"io_scratch"`
+	PendingExecs            *ebpf.MapSpec `ebpf:"pending_execs"`
+	PendingReads            *ebpf.MapSpec `ebpf:"pending_reads"`
+	PendingSyscalls         *ebpf.MapSpec `ebpf:"pending_syscalls"`
+	PendingWrites           *ebpf.MapSpec `ebpf:"pending_writes"`
+	ProcessContexts         *ebpf.MapSpec `ebpf:"process_contexts"`
+	SshAstScratch           *ebpf.MapSpec `ebpf:"ssh_ast_scratch"`
+	SshCommandScratch       *ebpf.MapSpec `ebpf:"ssh_command_scratch"`
+	SshInputCalls           *ebpf.MapSpec `ebpf:"ssh_input_calls"`
+	SshSessions             *ebpf.MapSpec `ebpf:"ssh_sessions"`
+	SshShells               *ebpf.MapSpec `ebpf:"ssh_shells"`
+	Stats                   *ebpf.MapSpec `ebpf:"stats"`
+	SyscallScratch          *ebpf.MapSpec `ebpf:"syscall_scratch"`
 }
 
 // bpfVariableSpecs contains global variables before they are loaded into the kernel.
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type bpfVariableSpecs struct {
-	EmptyExecPending     *ebpf.VariableSpec `ebpf:"empty_exec_pending"`
-	UnusedExecEvent      *ebpf.VariableSpec `ebpf:"unused_exec_event"`
-	UnusedFileEvent      *ebpf.VariableSpec `ebpf:"unused_file_event"`
-	UnusedNetworkEvent   *ebpf.VariableSpec `ebpf:"unused_network_event"`
-	UnusedProcessContext *ebpf.VariableSpec `ebpf:"unused_process_context"`
-	UnusedProcessEvent   *ebpf.VariableSpec `ebpf:"unused_process_event"`
-	UnusedRuntimeConfig  *ebpf.VariableSpec `ebpf:"unused_runtime_config"`
-	UnusedSignalEvent    *ebpf.VariableSpec `ebpf:"unused_signal_event"`
+	EmptyExecPending           *ebpf.VariableSpec `ebpf:"empty_exec_pending"`
+	FileAggregateIntervalNs    *ebpf.VariableSpec `ebpf:"file_aggregate_interval_ns"`
+	FileAggregateWallOffsetNs  *ebpf.VariableSpec `ebpf:"file_aggregate_wall_offset_ns"`
+	SshBtrfsOffsets            *ebpf.VariableSpec `ebpf:"ssh_btrfs_offsets"`
+	UnusedExecEvent            *ebpf.VariableSpec `ebpf:"unused_exec_event"`
+	UnusedFileAggregateRequest *ebpf.VariableSpec `ebpf:"unused_file_aggregate_request"`
+	UnusedFileEvent            *ebpf.VariableSpec `ebpf:"unused_file_event"`
+	UnusedNetworkEvent         *ebpf.VariableSpec `ebpf:"unused_network_event"`
+	UnusedProcessContext       *ebpf.VariableSpec `ebpf:"unused_process_context"`
+	UnusedProcessEvent         *ebpf.VariableSpec `ebpf:"unused_process_event"`
+	UnusedRuntimeConfig        *ebpf.VariableSpec `ebpf:"unused_runtime_config"`
+	UnusedSignalEvent          *ebpf.VariableSpec `ebpf:"unused_signal_event"`
+	UnusedSshCommandEvent      *ebpf.VariableSpec `ebpf:"unused_ssh_command_event"`
+	UnusedSshControlEvent      *ebpf.VariableSpec `ebpf:"unused_ssh_control_event"`
+	UnusedSshSession           *ebpf.VariableSpec `ebpf:"unused_ssh_session"`
 }
 
 // bpfObjects contains all objects after they have been loaded into the kernel.
@@ -319,17 +489,25 @@ func (o *bpfObjects) Close() error {
 //
 // It can be passed to loadBpfObjects or ebpf.CollectionSpec.LoadAndAssign.
 type bpfMaps struct {
-	AllowedPids     *ebpf.Map `ebpf:"allowed_pids"`
-	ConfigMap       *ebpf.Map `ebpf:"config_map"`
-	Events          *ebpf.Map `ebpf:"events"`
-	IoScratch       *ebpf.Map `ebpf:"io_scratch"`
-	PendingExecs    *ebpf.Map `ebpf:"pending_execs"`
-	PendingReads    *ebpf.Map `ebpf:"pending_reads"`
-	PendingSyscalls *ebpf.Map `ebpf:"pending_syscalls"`
-	PendingWrites   *ebpf.Map `ebpf:"pending_writes"`
-	ProcessContexts *ebpf.Map `ebpf:"process_contexts"`
-	Stats           *ebpf.Map `ebpf:"stats"`
-	SyscallScratch  *ebpf.Map `ebpf:"syscall_scratch"`
+	AllowedPids             *ebpf.Map `ebpf:"allowed_pids"`
+	ConfigMap               *ebpf.Map `ebpf:"config_map"`
+	Events                  *ebpf.Map `ebpf:"events"`
+	FileAggregateControlMap *ebpf.Map `ebpf:"file_aggregate_control_map"`
+	FileAggregateScratch    *ebpf.Map `ebpf:"file_aggregate_scratch"`
+	FileAggregates          *ebpf.Map `ebpf:"file_aggregates"`
+	IoScratch               *ebpf.Map `ebpf:"io_scratch"`
+	PendingExecs            *ebpf.Map `ebpf:"pending_execs"`
+	PendingReads            *ebpf.Map `ebpf:"pending_reads"`
+	PendingSyscalls         *ebpf.Map `ebpf:"pending_syscalls"`
+	PendingWrites           *ebpf.Map `ebpf:"pending_writes"`
+	ProcessContexts         *ebpf.Map `ebpf:"process_contexts"`
+	SshAstScratch           *ebpf.Map `ebpf:"ssh_ast_scratch"`
+	SshCommandScratch       *ebpf.Map `ebpf:"ssh_command_scratch"`
+	SshInputCalls           *ebpf.Map `ebpf:"ssh_input_calls"`
+	SshSessions             *ebpf.Map `ebpf:"ssh_sessions"`
+	SshShells               *ebpf.Map `ebpf:"ssh_shells"`
+	Stats                   *ebpf.Map `ebpf:"stats"`
+	SyscallScratch          *ebpf.Map `ebpf:"syscall_scratch"`
 }
 
 func (m *bpfMaps) Close() error {
@@ -337,12 +515,20 @@ func (m *bpfMaps) Close() error {
 		m.AllowedPids,
 		m.ConfigMap,
 		m.Events,
+		m.FileAggregateControlMap,
+		m.FileAggregateScratch,
+		m.FileAggregates,
 		m.IoScratch,
 		m.PendingExecs,
 		m.PendingReads,
 		m.PendingSyscalls,
 		m.PendingWrites,
 		m.ProcessContexts,
+		m.SshAstScratch,
+		m.SshCommandScratch,
+		m.SshInputCalls,
+		m.SshSessions,
+		m.SshShells,
 		m.Stats,
 		m.SyscallScratch,
 	)
@@ -352,22 +538,33 @@ func (m *bpfMaps) Close() error {
 //
 // It can be passed to loadBpfObjects or ebpf.CollectionSpec.LoadAndAssign.
 type bpfVariables struct {
-	EmptyExecPending     *ebpf.Variable `ebpf:"empty_exec_pending"`
-	UnusedExecEvent      *ebpf.Variable `ebpf:"unused_exec_event"`
-	UnusedFileEvent      *ebpf.Variable `ebpf:"unused_file_event"`
-	UnusedNetworkEvent   *ebpf.Variable `ebpf:"unused_network_event"`
-	UnusedProcessContext *ebpf.Variable `ebpf:"unused_process_context"`
-	UnusedProcessEvent   *ebpf.Variable `ebpf:"unused_process_event"`
-	UnusedRuntimeConfig  *ebpf.Variable `ebpf:"unused_runtime_config"`
-	UnusedSignalEvent    *ebpf.Variable `ebpf:"unused_signal_event"`
+	EmptyExecPending           *ebpf.Variable `ebpf:"empty_exec_pending"`
+	FileAggregateIntervalNs    *ebpf.Variable `ebpf:"file_aggregate_interval_ns"`
+	FileAggregateWallOffsetNs  *ebpf.Variable `ebpf:"file_aggregate_wall_offset_ns"`
+	SshBtrfsOffsets            *ebpf.Variable `ebpf:"ssh_btrfs_offsets"`
+	UnusedExecEvent            *ebpf.Variable `ebpf:"unused_exec_event"`
+	UnusedFileAggregateRequest *ebpf.Variable `ebpf:"unused_file_aggregate_request"`
+	UnusedFileEvent            *ebpf.Variable `ebpf:"unused_file_event"`
+	UnusedNetworkEvent         *ebpf.Variable `ebpf:"unused_network_event"`
+	UnusedProcessContext       *ebpf.Variable `ebpf:"unused_process_context"`
+	UnusedProcessEvent         *ebpf.Variable `ebpf:"unused_process_event"`
+	UnusedRuntimeConfig        *ebpf.Variable `ebpf:"unused_runtime_config"`
+	UnusedSignalEvent          *ebpf.Variable `ebpf:"unused_signal_event"`
+	UnusedSshCommandEvent      *ebpf.Variable `ebpf:"unused_ssh_command_event"`
+	UnusedSshControlEvent      *ebpf.Variable `ebpf:"unused_ssh_control_event"`
+	UnusedSshSession           *ebpf.Variable `ebpf:"unused_ssh_session"`
 }
 
 // bpfPrograms contains all programs after they have been loaded into the kernel.
 //
 // It can be passed to loadBpfObjects or ebpf.CollectionSpec.LoadAndAssign.
 type bpfPrograms struct {
+	HandleBashParseEnter            *ebpf.Program `ebpf:"handle_bash_parse_enter"`
+	HandleBashParseReturn           *ebpf.Program `ebpf:"handle_bash_parse_return"`
+	HandleBashParseReturnBounded    *ebpf.Program `ebpf:"handle_bash_parse_return_bounded"`
 	HandleDoFilpOpen                *ebpf.Program `ebpf:"handle_do_filp_open"`
 	HandleDoFilpOpenKretprobe       *ebpf.Program `ebpf:"handle_do_filp_open_kretprobe"`
+	HandleFileAggregateFlush        *ebpf.Program `ebpf:"handle_file_aggregate_flush"`
 	HandleFilpClose                 *ebpf.Program `ebpf:"handle_filp_close"`
 	HandleFilpCloseKprobe           *ebpf.Program `ebpf:"handle_filp_close_kprobe"`
 	HandleInetCskAcceptKretprobe    *ebpf.Program `ebpf:"handle_inet_csk_accept_kretprobe"`
@@ -380,6 +577,14 @@ type bpfPrograms struct {
 	HandleRwVerifyAreaKprobe        *ebpf.Program `ebpf:"handle_rw_verify_area_kprobe"`
 	HandleSecurityFileOpen          *ebpf.Program `ebpf:"handle_security_file_open"`
 	HandleSecurityFilePermission    *ebpf.Program `ebpf:"handle_security_file_permission"`
+	HandleSshChild                  *ebpf.Program `ebpf:"handle_ssh_child"`
+	HandleSshConnection             *ebpf.Program `ebpf:"handle_ssh_connection"`
+	HandleSshProcessExec            *ebpf.Program `ebpf:"handle_ssh_process_exec"`
+	HandleSshProcessExit            *ebpf.Program `ebpf:"handle_ssh_process_exit"`
+	HandleSshProcessFork            *ebpf.Program `ebpf:"handle_ssh_process_fork"`
+	HandleSshRemoteIp               *ebpf.Program `ebpf:"handle_ssh_remote_ip"`
+	HandleSshRemotePort             *ebpf.Program `ebpf:"handle_ssh_remote_port"`
+	HandleSshUser                   *ebpf.Program `ebpf:"handle_ssh_user"`
 	HandleSysEnter                  *ebpf.Program `ebpf:"handle_sys_enter"`
 	HandleSysExit                   *ebpf.Program `ebpf:"handle_sys_exit"`
 	HandleVfsIterReadEnter          *ebpf.Program `ebpf:"handle_vfs_iter_read_enter"`
@@ -406,13 +611,19 @@ type bpfPrograms struct {
 	HandleVfsWritevEnterKprobe      *ebpf.Program `ebpf:"handle_vfs_writev_enter_kprobe"`
 	HandleVfsWritevExit             *ebpf.Program `ebpf:"handle_vfs_writev_exit"`
 	HandleVfsWritevExitKretprobe    *ebpf.Program `ebpf:"handle_vfs_writev_exit_kretprobe"`
+	HandleZshParseEnter             *ebpf.Program `ebpf:"handle_zsh_parse_enter"`
+	HandleZshParseReturn            *ebpf.Program `ebpf:"handle_zsh_parse_return"`
 	ProbeTrampoline                 *ebpf.Program `ebpf:"probe_trampoline"`
 }
 
 func (p *bpfPrograms) Close() error {
 	return _BpfClose(
+		p.HandleBashParseEnter,
+		p.HandleBashParseReturn,
+		p.HandleBashParseReturnBounded,
 		p.HandleDoFilpOpen,
 		p.HandleDoFilpOpenKretprobe,
+		p.HandleFileAggregateFlush,
 		p.HandleFilpClose,
 		p.HandleFilpCloseKprobe,
 		p.HandleInetCskAcceptKretprobe,
@@ -425,6 +636,14 @@ func (p *bpfPrograms) Close() error {
 		p.HandleRwVerifyAreaKprobe,
 		p.HandleSecurityFileOpen,
 		p.HandleSecurityFilePermission,
+		p.HandleSshChild,
+		p.HandleSshConnection,
+		p.HandleSshProcessExec,
+		p.HandleSshProcessExit,
+		p.HandleSshProcessFork,
+		p.HandleSshRemoteIp,
+		p.HandleSshRemotePort,
+		p.HandleSshUser,
 		p.HandleSysEnter,
 		p.HandleSysExit,
 		p.HandleVfsIterReadEnter,
@@ -451,6 +670,8 @@ func (p *bpfPrograms) Close() error {
 		p.HandleVfsWritevEnterKprobe,
 		p.HandleVfsWritevExit,
 		p.HandleVfsWritevExitKretprobe,
+		p.HandleZshParseEnter,
+		p.HandleZshParseReturn,
 		p.ProbeTrampoline,
 	)
 }

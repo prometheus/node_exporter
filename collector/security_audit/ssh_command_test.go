@@ -73,7 +73,8 @@ func TestSSHCommandDecodedInput(t *testing.T) {
 		t.Fatal(got)
 	}
 	r := got[0]
-	if r.Command != "echo '你好'" || r.Source != "bash_read_command" || !r.MetadataComplete || r.Shell != "bash" || r.ConnectionKey == nil || *r.ConnectionKey != "10__50" || r.CommandID != "20_20_123" || !r.EventTime.Equal(time.Unix(100, 100)) || r.ReceiveTime != c.received {
+	wantEventTime := time.Unix(100, 100)
+	if r.Command != "echo '你好'" || r.Source != "bash_read_command" || !r.MetadataComplete || r.Shell != "bash" || r.ConnectionKey == nil || *r.ConnectionKey != "10__50" || r.CommandID != "20_20_123" || !r.EventTime.Equal(wantEventTime) || !r.ReceiveTime.Equal(c.received) {
 		t.Fatalf("record=%+v", r)
 	}
 	var output bytes.Buffer
@@ -86,6 +87,9 @@ func TestSSHCommandDecodedInput(t *testing.T) {
 	var decoded map[string]any
 	if err := json.Unmarshal(output.Bytes(), &decoded); err != nil {
 		t.Fatal(err)
+	}
+	if decoded["receivetime"] != c.received.Local().Format(time.RFC3339Nano) || decoded["event_time"] != wantEventTime.Local().Format(time.RFC3339Nano) {
+		t.Fatalf("unexpected SSH timestamps: receivetime=%v event_time=%v", decoded["receivetime"], decoded["event_time"])
 	}
 	if decoded["remote_ip"] != "2001:db8::1" || decoded["socket_fd"] != float64(4) || decoded["remote_port"] != float64(52345) || decoded["username"] != "alice" || decoded["connection_key"] != "10__50" {
 		t.Fatal(decoded)

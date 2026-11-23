@@ -119,6 +119,34 @@ func parseSSHProfiles(content []byte) (sshProfiles, error) {
 	return profiles, nil
 }
 
+// ValidateSSHProfileConfig validates one maintenance export using the runtime profile rules.
+// When the executable is supplied, it also verifies the build and ELF address ranges.
+func ValidateSSHProfileConfig(content []byte, binary string) error {
+	profiles, err := parseSSHProfiles(content)
+	if err != nil {
+		return err
+	}
+	if len(profiles) != 1 {
+		return fmt.Errorf("expected exactly one SSH profile")
+	}
+	if binary == "" {
+		return nil
+	}
+	file, err := elf.Open(binary)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	for key := range profiles {
+		profile := profiles.lookup(file, key.programType)
+		if profile == nil {
+			return fmt.Errorf("executable does not match profile arch=%s buildId=%s", key.arch, key.buildID)
+		}
+		return validateSSHProfileAddresses(file, profile)
+	}
+	return fmt.Errorf("missing SSH profile")
+}
+
 // validate parses hexadecimal ELF addresses and enforces the selected ABI's required fields.
 func (config sshProfileConfig) validate() (*sshProfile, error) {
 	layout, ok := sshProfileLayouts[config.ProgramType]

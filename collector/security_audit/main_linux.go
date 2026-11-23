@@ -315,6 +315,9 @@ func run(ctx context.Context, raw Config, logger *log.Logger, ready chan<- error
 	var sshRefreshDue time.Time
 	ready <- nil
 	readySent = true
+	if stopRetention := startOutputRetention(ctx, output, cfg.outputRetentionDays, logger); stopRetention != nil {
+		defer stopRetention()
+	}
 
 	for {
 		select {

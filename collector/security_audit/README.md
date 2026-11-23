@@ -39,8 +39,9 @@ IPv4/IPv6 TCP 连接，以及显式启用后的 SSH 输入命令，并将每个�
 | `ops` | `signal_send` | 采集 `kill`、`tkill`、`tgkill` 和 `pidfd_send_signal` 的实际调用结果。 |
 | `ssh` | `ssh_command` | 默认关闭。通过 Bash `read_command`、Zsh `parse_event` 快照已解析的顶层命令，通过 OpenSSH 执行链采集非交互远程命令；关联连接标识、登录用户、TCP 对端和 socket FD。 |
 
-普通事件的 `receivetime` 是 Go 用户态从 RingBuffer 收到事件时记录的 UTC 时间。文件聚合记录
-沿用窗口结束时间作为 `receivetime`，并提供 `window_start`、`window_end`。
+普通事件的 `receivetime` 是 Go 用户态从 RingBuffer 收到事件时记录的时间。文件聚合记录
+沿用窗口结束时间作为 `receivetime`，并提供 `window_start`、`window_end`。JSONL 时间字段使用
+采集进程的本地时区，以 RFC 3339 格式保留时区偏移，例如 `2026-11-20T14:54:55+08:00`。
 
 ## 事件流
 
@@ -162,6 +163,7 @@ eBPF collector 默认关闭，通过以下参数启用：
 | `--collector.ebpf.modules` | `proc,file,network,ops` | 启用的模块，可选 `proc,file,network,ops,ssh`；`ssh` 涉及终端内容，必须显式加入。未知模块或空列表会在启用 eBPF 后校验失败。 |
 | `--collector.ebpf.output` | `-` | JSONL 输出路径模板。`-` 表示 stdout。文件输出会增加本地日期和数字分片，例如 `security-audit-2026-09-17-01.jsonl`，并强制设置为 `0644`。 |
 | `--collector.ebpf.output-max-size` | `1GB` | 单个 JSONL 分片的最大容量，使用二进制换算；支持 `512MB`、`2GB`、`1GiB` 等格式。达到阈值或跨日时切换分片。 |
+| `--collector.ebpf.output-retention-days` | `3` | 文件输出保留天数，填写正整数，包含当天。 |
 | `--collector.ebpf.ringbuf-size` | `16MB` | 全模块共享事件 RingBuffer 的数据区容量，使用二进制换算；支持 `64MB`、`128MiB` 等格式。容量须为系统页大小的整数倍、2 的幂，范围为一个系统页至 `2GB`。 |
 | `--collector.ebpf.stats-interval` | `10s` | 内核统计输出周期；`0` 关闭周期统计，负数无效。 |
 | `--collector.ebpf.file-rw-mode` | `raw` | `raw` 逐次输出成功读写；`aggregate` 在内核按窗口聚合后入 RingBuffer。 |
@@ -176,6 +178,7 @@ eBPF collector 默认关闭，通过以下参数启用：
   "modules": "proc,file,network,ops",
   "output": "",
   "outputMaxSize": "1GB",
+  "outputRetentionDays": 3,
   "ringbufSize": "64MB",
   "statsInterval": "10s",
   "fileRWMode": "raw",
@@ -191,6 +194,9 @@ config 模式下，`output` 缺失、为 `null`、空字符串或仅包含空白
 目录使用 `ebpf-collector.log` 模板，实际文件名例如
 `ebpf-collector-2026-09-23-01.log`。显式设置 `"output":"-"` 仍输出到 stdout；显式文件
 路径的目录不存在或不可写时会按启动失败处理，不会静默改写到当前目录。
+
+`outputRetentionDays` 按分片文件名中的本地日期计算。省略或设为 `null` 时默认保留当天
+和前两天。例如 11 月 23 日会清理 11 月 20 日及更早的分片。该配置仅在文件输出时生效。
 
 `ringbufSize` 在 `config.json` 的 `ebpf` 段配置，启动时覆盖 BPF map 的容量。缺失或空值使用
 `16MB`，仓库配置示例为 `64MB`，对应 64 MiB（67,108,864 字节）。可根据内存预算设置为
@@ -792,37 +798,40 @@ sudo ./OneAgent \
 
 线上不要添加 `--collector.disable-defaults`，否则会关闭原有默认节点指标。默认
 `--collector.ebpf.output=-` 会把 JSONL 写到 stdout，不执行文件切分。指定文件路径后，模块按
-服务器本地日期和容量自动切分；进程重启时会续写当天未满的最大分片。历史分片不会自动删除
-或压缩，部署环境需根据磁盘容量配置独立清理策略。
+服务器本地日期和容量自动切分；进程重启时会续写当天未满的最大分片。OneAgent 在审计
+启动成功后及每小时调用内置脚本清理当前输出模板的过期分片。清理失败会记录到运行日志，
+审计继续采集并在下一个周期重试。每个输出模板应由单个 OneAgent 实例使用。
 
 如果 OneAgent 运行在容器中，需要确保容器能够访问主机 `/sys/kernel/btf` 和目标进程 PID
 视图，并具备足够的 BPF 权限；具体能力配置需要结合目标发行版、内核和容器运行时验证。
 
 ## JSONL 示例
 
+以下示例使用 UTC+8。
+
 入站 IPv4：
 
 ```json
-{"receivetime":"2026-08-27T02:30:00.423456789Z","event_type":"inet_csk_accept","pid":4210,"tid":4213,"uid":1000,"gid":1000,"comm":"server","direction":"inbound","protocol":"tcp","family":"ipv4","local_ip":"10.0.0.10","local_port":8443,"remote_ip":"10.0.0.20","remote_port":51342}
+{"receivetime":"2026-08-27T10:30:00.423456789+08:00","event_type":"inet_csk_accept","pid":4210,"tid":4213,"uid":1000,"gid":1000,"comm":"server","direction":"inbound","protocol":"tcp","family":"ipv4","local_ip":"10.0.0.10","local_port":8443,"remote_ip":"10.0.0.20","remote_port":51342}
 ```
 
 命令执行和文件读取：
 
 ```json
-{"receivetime":"2026-08-27T08:00:00.123456789Z","event_type":"process_exec","pid":4210,"tid":4210,"ppid":1200,"uid":1000,"gid":1000,"comm":"less","executable":"/usr/bin/less","argv":["less","/var/log/messages"],"argv_truncated":false}
-{"receivetime":"2026-08-27T08:00:00.125456789Z","event_type":"file_read","pid":4210,"tid":4210,"uid":1000,"gid":1000,"comm":"less","path":"/var/log/messages","path_resolved":true,"device":2049,"inode":123456,"requested_bytes":4096,"bytes":4096}
+{"receivetime":"2026-08-27T16:00:00.123456789+08:00","event_type":"process_exec","pid":4210,"tid":4210,"ppid":1200,"uid":1000,"gid":1000,"comm":"less","executable":"/usr/bin/less","argv":["less","/var/log/messages"],"argv_truncated":false}
+{"receivetime":"2026-08-27T16:00:00.125456789+08:00","event_type":"file_read","pid":4210,"tid":4210,"uid":1000,"gid":1000,"comm":"less","path":"/var/log/messages","path_resolved":true,"device":2049,"inode":123456,"requested_bytes":4096,"bytes":4096}
 ```
 
 信号发送：
 
 ```json
-{"receivetime":"2026-08-27T08:02:00.125456789Z","event_type":"signal_send","pid":4500,"tid":4500,"uid":1000,"gid":1000,"comm":"bash","syscall":"kill","signal":15,"target_kind":"process","target_pid":4210,"success":true,"errno":0}
+{"receivetime":"2026-08-27T16:02:00.125456789+08:00","event_type":"signal_send","pid":4500,"tid":4500,"uid":1000,"gid":1000,"comm":"bash","syscall":"kill","signal":15,"target_kind":"process","target_pid":4210,"success":true,"errno":0}
 ```
 
 SSH 命令输入：
 
 ```json
-{"receivetime":"2026-11-03T02:03:04.600Z","event_time":"2026-11-03T02:03:04.590Z","event_type":"ssh_command","connection_key":"4026531840__51782","command_id":"4210_4210_99887766","pid":4210,"tid":4210,"uid":1000,"shell":"bash","username":"alice","sshd_pid":4200,"socket_fd":4,"remote_ip":"192.0.2.10","remote_port":52345,"command":"cat 1.txt","source":"bash_read_command","truncated":false,"incomplete":false,"invalid_utf8":false,"metadata_complete":true}
+{"receivetime":"2026-11-03T10:03:04.600+08:00","event_time":"2026-11-03T10:03:04.590+08:00","event_type":"ssh_command","connection_key":"4026531840__51782","command_id":"4210_4210_99887766","pid":4210,"tid":4210,"uid":1000,"shell":"bash","username":"alice","sshd_pid":4200,"socket_fd":4,"remote_ip":"192.0.2.10","remote_port":52345,"command":"cat 1.txt","source":"bash_read_command","truncated":false,"incomplete":false,"invalid_utf8":false,"metadata_complete":true}
 ```
 
 `source` 为 `bash_read_command`、`zsh_parse_event` 或 `ssh_exec`。其中 `ssh_exec` 表示
@@ -835,7 +844,7 @@ SSH 命令输入：
 `socket_fd` 仅在 `sshd_pid` 对应进程内有意义，是观察时的 SSH TCP socket 描述符，不能用作唯一标识。
 `username` 是 SSH 登录账号，`uid` 是采集时的执行身份；sudo/嵌套 shell 不覆盖登录账号。
 `remote_ip` 是服务端看到的 TCP 对端，代理或跳板后的原始客户端地址不由本模块推断。
-`event_time` 从探针的 CLOCK_BOOTTIME 时间戳换算为 UTC，`receivetime` 保留用户态接收时间。
+`event_time` 从探针的 CLOCK_BOOTTIME 时间戳换算为本地时间，`receivetime` 保留用户态接收时间。
 缺失连接键、用户名、来源地址或描述符时对应字段为 null，`metadata_complete=false`。
 已有会话的登录账号仅从内核 audit loginuid 与目标文件系统的账号表恢复；未设置 loginuid、
 仅存在于远端 NSS 的账号或无法唯一解析的 UID 保留未知，避免将 sudo 后的用户误认为 SSH 登录用户。

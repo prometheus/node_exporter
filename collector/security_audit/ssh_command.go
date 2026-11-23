@@ -256,8 +256,8 @@ func (p *sshCommandProcessor) finish(key sshCommandKey, state *sshCommandAssembl
 	if len(text) == 0 && !state.incomplete {
 		return nil
 	}
-	record := &sshCommandRecord{ReceiveTime: state.first.received,
-		EventTime: p.eventTime(state.first.Header.TimestampNs).UTC(), EventType: "ssh_command",
+	record := &sshCommandRecord{ReceiveTime: state.first.received.Local(),
+		EventTime: p.eventTime(state.first.Header.TimestampNs).Local(), EventType: "ssh_command",
 		ConnectionKey: connectionKey,
 		CommandID:     fmt.Sprintf("%d_%d_%d", key.pid, key.tid, key.id),
 		PID:           key.pid, TID: key.tid, UID: state.first.Header.UID, Shell: shell,

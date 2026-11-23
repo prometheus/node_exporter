@@ -42,6 +42,9 @@ func TestParseConfigDefaults(t *testing.T) {
 	if cfg.ringbufSize != 16<<20 {
 		t.Fatalf("ringbufSize = %d, want %d", cfg.ringbufSize, 16<<20)
 	}
+	if cfg.outputRetentionDays != 3 {
+		t.Fatalf("outputRetentionDays = %d, want 3", cfg.outputRetentionDays)
+	}
 }
 
 // TestParseConfigRingbufSize checks units, legacy defaults and the kernel map size constraints.
@@ -124,6 +127,11 @@ func TestParseConfigRejectsInvalidValues(t *testing.T) {
 		{"--output-max-size=0B"},
 		{"--output-max-size=-1GB"},
 		{"--output-max-size=invalid"},
+		{"--output-retention-days="},
+		{"--output-retention-days=0"},
+		{"--output-retention-days=-1"},
+		{"--output-retention-days=1.5"},
+		{"--output-retention-days=2147483648"},
 		{"--stats-interval=-1s"},
 		{"--modules="},
 		{"--modules=proc,unknown"},
@@ -144,10 +152,12 @@ func TestParseConfigRejectsInvalidValues(t *testing.T) {
 
 // TestParseConfigUsesRawModuleSettings verifies the node_exporter seam preserves every setting.
 func TestParseConfigUsesRawModuleSettings(t *testing.T) {
+	retentionDays := "7"
 	raw := Config{
 		PIDs:                    "42,7,42",
 		Output:                  "audit.jsonl",
 		OutputMaxSize:           "512MB",
+		OutputRetentionDays:     &retentionDays,
 		StatsInterval:           "2s",
 		Modules:                 "file,proc,file",
 		FileRWMode:              "aggregate",
@@ -158,7 +168,7 @@ func TestParseConfigUsesRawModuleSettings(t *testing.T) {
 		t.Fatalf("parseConfig() error = %v", err)
 	}
 	if !reflect.DeepEqual(cfg.pids, []uint32{7, 42}) || cfg.output != "audit.jsonl" ||
-		cfg.outputMaxSize != 512*1024*1024 || cfg.statsInterval != 2*time.Second || cfg.fileRWMode != "aggregate" ||
+		cfg.outputMaxSize != 512*1024*1024 || cfg.outputRetentionDays != 7 || cfg.statsInterval != 2*time.Second || cfg.fileRWMode != "aggregate" ||
 		cfg.fileRWAggregateInterval != 10*time.Second {
 		t.Fatalf("parseConfig() = %#v", cfg)
 	}

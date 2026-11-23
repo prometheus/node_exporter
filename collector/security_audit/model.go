@@ -347,7 +347,7 @@ func decodeProcessEvent(raw []byte, receiveTime time.Time) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := processRecord{receiveTime.UTC(), eventName(event.Header.EventType), event.Header.PID,
+	base := processRecord{receiveTime.Local(), eventName(event.Header.EventType), event.Header.PID,
 		event.Header.TID, event.PPID, event.Header.UID, event.Header.GID,
 		int8ArrayString(event.Header.Comm[:]), int8ArrayString(event.Executable[:])}
 	if event.Header.EventType == eventProcessFork {
@@ -367,7 +367,7 @@ func decodeExecEvent(raw []byte, receiveTime time.Time) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := processRecord{receiveTime.UTC(), "process_exec", event.Header.PID, event.Header.TID,
+	base := processRecord{receiveTime.Local(), "process_exec", event.Header.PID, event.Header.TID,
 		event.PPID, event.Header.UID, event.Header.GID, int8ArrayString(event.Header.Comm[:]),
 		int8ArrayString(event.Executable[:])}
 	return processExecRecord{base, decodeArgv(event.Argv[:], int(event.Argc)), event.ArgvTruncated != 0}, nil
@@ -383,12 +383,12 @@ func decodeNetworkEvent(raw []byte, receiveTime time.Time) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return networkRecord{receiveTime.UTC(), "inet_csk_accept", event.Header.PID, event.Header.TID,
+	return networkRecord{receiveTime.Local(), "inet_csk_accept", event.Header.PID, event.Header.TID,
 		event.Header.UID, event.Header.GID, int8ArrayString(event.Header.Comm[:]), "inbound", "tcp",
 		family, localIP, event.LocalPort, remoteIP, event.RemotePort}, nil
 }
 
-// decodeFileAggregateEvent preserves the public aggregate JSON fields and fixed UTC window semantics.
+// decodeFileAggregateEvent renders the kernel's fixed window boundaries in local time.
 func decodeFileAggregateEvent(raw []byte, receiveTime time.Time) (any, error) {
 	event, err := decodeWire[wireFileAggregateEvent](raw)
 	if err != nil {
@@ -407,9 +407,10 @@ func decodeFileAggregateEvent(raw []byte, receiveTime time.Time) (any, error) {
 	if event.Header.EventType == eventFileWriteAggregate {
 		kind = "file_write"
 	}
-	return aggregateFileRecord{ReceiveTime: time.Unix(0, int64(event.WindowEndNs)).UTC(), EventType: kind,
-		Aggregation: aggregateIntervalText(interval), WindowStart: time.Unix(0, int64(event.WindowStartNs)).UTC(),
-		WindowEnd: time.Unix(0, int64(event.WindowEndNs)).UTC(), PID: event.Header.PID, UID: event.Header.UID, GID: event.Header.GID,
+	windowEnd := time.Unix(0, int64(event.WindowEndNs))
+	return aggregateFileRecord{ReceiveTime: windowEnd, EventType: kind,
+		Aggregation: aggregateIntervalText(interval), WindowStart: time.Unix(0, int64(event.WindowStartNs)),
+		WindowEnd: windowEnd, PID: event.Header.PID, UID: event.Header.UID, GID: event.Header.GID,
 		Comm: int8ArrayString(event.Header.Comm[:]), Path: int8ArrayStringOffset(event.Path[:], event.PathOffset), PathResolved: event.PathResolved != 0,
 		Device: event.Device, Inode: event.Inode, Operations: event.Operations, Bytes: event.Bytes}, nil
 }
@@ -420,7 +421,7 @@ func decodeFileEvent(raw []byte, receiveTime time.Time) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	received := receiveTime.UTC()
+	received := receiveTime.Local()
 	comm := int8ArrayString(event.Header.Comm[:])
 	path := int8ArrayStringOffset(event.Path[:], event.PathOffset)
 	requested := int8ArrayString(event.RequestedPath[:])
@@ -456,7 +457,7 @@ func decodeSignalEvent(raw []byte, receiveTime time.Time) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	record := signalRecord{ReceiveTime: receiveTime.UTC(), EventType: "signal_send",
+	record := signalRecord{ReceiveTime: receiveTime.Local(), EventType: "signal_send",
 		PID: event.Header.PID, TID: event.Header.TID, UID: event.Header.UID, GID: event.Header.GID,
 		Comm: int8ArrayString(event.Header.Comm[:]), Syscall: syscallName(event.SyscallKind),
 		Signal: event.Signal, TargetKind: signalTargetName(event.TargetKind),

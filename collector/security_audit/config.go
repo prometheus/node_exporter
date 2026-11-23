@@ -14,16 +14,21 @@ import (
 
 // Config contains the raw eBPF security audit settings supplied by node_exporter.
 // Values remain strings so disabled collectors never validate or act on auxiliary flags.
+// A nil retention setting uses the default.
 type Config struct {
 	PIDs                    string
 	Output                  string
 	OutputMaxSize           string
+	OutputRetentionDays     *string
 	RingbufSize             string
 	StatsInterval           string
 	Modules                 string
 	FileRWMode              string
 	FileRWAggregateInterval string
 }
+
+// DefaultOutputRetentionDays is the number of local calendar dates retained by default.
+const DefaultOutputRetentionDays = 3
 
 // DefaultConfig returns the compatibility collector's original command-line defaults.
 func DefaultConfig() Config {
@@ -44,6 +49,7 @@ type runtimeConfig struct {
 	pids                    []uint32
 	output                  string
 	outputMaxSize           int64
+	outputRetentionDays     int
 	ringbufSize             uint32
 	statsInterval           time.Duration
 	modules                 moduleSet
@@ -55,7 +61,7 @@ type runtimeConfig struct {
 
 // parseConfig validates node_exporter's deferred raw settings before any kernel interaction occurs.
 func parseConfig(raw Config) (runtimeConfig, error) {
-	return parseArgs([]string{
+	args := []string{
 		"--pids=" + raw.PIDs,
 		"--output=" + raw.Output,
 		"--output-max-size=" + raw.OutputMaxSize,
@@ -64,7 +70,11 @@ func parseConfig(raw Config) (runtimeConfig, error) {
 		"--modules=" + raw.Modules,
 		"--file-rw-mode=" + raw.FileRWMode,
 		"--file-rw-aggregate-interval=" + raw.FileRWAggregateInterval,
-	})
+	}
+	if raw.OutputRetentionDays != nil {
+		args = append(args, "--output-retention-days="+*raw.OutputRetentionDays)
+	}
+	return parseArgs(args)
 }
 
 // parseArgs preserves the standalone collector's validation semantics for migrated tests.
@@ -73,11 +83,14 @@ func parseArgs(args []string) (runtimeConfig, error) {
 	var pidsText string
 	var modulesText string
 	var outputMaxSizeText string
+	var outputRetentionDaysText string
 	var ringbufSizeText string
 	cfg := runtimeConfig{}
 	fs.StringVar(&pidsText, "pids", "", "comma-separated root process IDs (TGIDs); empty means all")
 	fs.StringVar(&cfg.output, "output", "-", "JSON Lines output path; - means stdout")
 	fs.StringVar(&outputMaxSizeText, "output-max-size", "1GB", "maximum size of each JSON Lines output shard")
+	fs.StringVar(&outputRetentionDaysText, "output-retention-days", strconv.Itoa(DefaultOutputRetentionDays),
+		"number of local calendar dates of JSON Lines output to retain, including today")
 	fs.StringVar(&ringbufSizeText, "ringbuf-size", "16MB", "shared event RingBuffer capacity in bytes; a page-aligned power of two")
 	fs.DurationVar(&cfg.statsInterval, "stats-interval", 10*time.Second, "kernel statistics interval; 0 disables periodic output")
 	fs.StringVar(&modulesText, "modules", "proc,file,network,ops", "enabled audit modules: proc,file,network,ops,ssh")
@@ -109,6 +122,11 @@ func parseArgs(args []string) (runtimeConfig, error) {
 		return runtimeConfig{}, fmt.Errorf("--output-max-size must be greater than zero")
 	}
 	cfg.outputMaxSize = int64(outputMaxSize)
+	retentionDays, err := strconv.ParseInt(outputRetentionDaysText, 10, 32)
+	if err != nil || retentionDays <= 0 {
+		return runtimeConfig{}, fmt.Errorf("--output-retention-days must be a positive integer")
+	}
+	cfg.outputRetentionDays = int(retentionDays)
 	// Empty values preserve callers and configuration files created before this setting existed.
 	if strings.TrimSpace(ringbufSizeText) == "" {
 		ringbufSizeText = DefaultConfig().RingbufSize

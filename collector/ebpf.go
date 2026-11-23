@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	stdlog "log"
+	"strconv"
 	"strings"
 
 	"github.com/alecthomas/kingpin/v2"
@@ -24,6 +25,7 @@ type ebpfFileConfig struct {
 	Modules                 *string `json:"modules"`
 	Output                  *string `json:"output"`
 	OutputMaxSize           *string `json:"outputMaxSize"`
+	OutputRetentionDays     *int32  `json:"outputRetentionDays"`
 	RingbufSize             *string `json:"ringbufSize"`
 	StatsInterval           *string `json:"statsInterval"`
 	FileRWMode              *string `json:"fileRWMode"`
@@ -53,6 +55,10 @@ var (
 		"collector.ebpf.output-max-size",
 		"Maximum size of each JSON Lines output shard; units use binary multipliers.",
 	).Default(ebpfDefaultConfig.OutputMaxSize).String()
+	ebpfOutputRetentionDays = kingpin.Flag(
+		"collector.ebpf.output-retention-days",
+		"Number of local calendar dates of JSON Lines output to retain, including today.",
+	).Default(strconv.Itoa(securityaudit.DefaultOutputRetentionDays)).String()
 	ebpfRingbufSize = kingpin.Flag(
 		"collector.ebpf.ringbuf-size",
 		"Shared event RingBuffer capacity; a page-aligned power of two, e.g. 64MB.",
@@ -127,6 +133,13 @@ func ConfigureEBPFConfig(content []byte) error {
 	if configured.OutputMaxSize != nil {
 		cfg.OutputMaxSize = *configured.OutputMaxSize
 	}
+	if configured.OutputRetentionDays != nil {
+		if *configured.OutputRetentionDays <= 0 {
+			return fmt.Errorf("ebpf.outputRetentionDays must be a positive integer")
+		}
+		retentionDays := strconv.FormatInt(int64(*configured.OutputRetentionDays), 10)
+		cfg.OutputRetentionDays = &retentionDays
+	}
 	if configured.RingbufSize != nil {
 		cfg.RingbufSize = *configured.RingbufSize
 	}
@@ -151,11 +164,13 @@ func ConfigureEBPFConfig(content []byte) error {
 
 // newEBPFCollector validates and starts eBPF only after the default-disabled collector is enabled.
 func newEBPFCollector(logger kitlog.Logger) (Collector, error) {
+	retentionDays := *ebpfOutputRetentionDays
 	cfg := securityaudit.Config{
 		PIDs:                    *ebpfPIDs,
 		Modules:                 *ebpfModules,
 		Output:                  *ebpfOutput,
 		OutputMaxSize:           *ebpfOutputMaxSize,
+		OutputRetentionDays:     &retentionDays,
 		RingbufSize:             *ebpfRingbufSize,
 		StatsInterval:           *ebpfStatsInterval,
 		FileRWMode:              *ebpfFileRWMode,

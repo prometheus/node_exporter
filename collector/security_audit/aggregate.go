@@ -46,7 +46,7 @@ func newFileAggregator(interval time.Duration) *fileAggregator {
 
 // add merges one positive-byte file I/O record into its stable file identity window.
 func (aggregator *fileAggregator) add(record fileIORecord) {
-	windowStart := record.ReceiveTime.UTC().Truncate(aggregator.interval)
+	windowStart := record.ReceiveTime.Truncate(aggregator.interval).Local()
 	key := aggregateKey{windowStart.UnixNano(), record.PID, record.Device, record.Inode, record.EventType}
 	aggregated := aggregator.records[key]
 	if aggregated == nil {

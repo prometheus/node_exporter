@@ -87,6 +87,11 @@ func (output *rotatingOutput) Close() error {
 	if output.file == nil {
 		return nil
 	}
+	return output.closeShard()
+}
+
+// closeShard clears the active writer while its mutex is held.
+func (output *rotatingOutput) closeShard() error {
 	err := output.file.Close()
 	output.file = nil
 	return err
@@ -155,9 +160,7 @@ func (output *rotatingOutput) latestShardIndex(date string) (int, error) {
 		return 0, fmt.Errorf("read output directory %q: %w", directory, err)
 	}
 
-	baseName := filepath.Base(output.path)
-	extension := filepath.Ext(baseName)
-	stem := strings.TrimSuffix(baseName, extension)
+	stem, extension := outputTemplateParts(output.path)
 	prefix := stem + "-" + date + "-"
 	latest := 0
 	for _, entry := range entries {
@@ -180,10 +183,15 @@ func (output *rotatingOutput) latestShardIndex(date string) (int, error) {
 // shardPath inserts the date and a minimum two-digit shard number before the original extension.
 func (output *rotatingOutput) shardPath(date string, index int) string {
 	directory := filepath.Dir(output.path)
-	baseName := filepath.Base(output.path)
-	extension := filepath.Ext(baseName)
-	stem := strings.TrimSuffix(baseName, extension)
+	stem, extension := outputTemplateParts(output.path)
 	return filepath.Join(directory, fmt.Sprintf("%s-%s-%02d%s", stem, date, index, extension))
+}
+
+// outputTemplateParts splits the configured basename as used by rotation and retention.
+func outputTemplateParts(path string) (stem, extension string) {
+	baseName := filepath.Base(path)
+	extension = filepath.Ext(baseName)
+	return strings.TrimSuffix(baseName, extension), extension
 }
 
 // writeRecord appends exactly one JSON object and newline to the audit stream.
