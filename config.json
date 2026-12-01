@@ -64,7 +64,7 @@
         "modules":"proc,network,ssh",
         "output":"./logs/ebpf_collector.log",
         "outputMaxSize":"1GB",
-        "outputRetentionDays": "2",
+        "outputRetentionDays": 2,
         "ringbufSize":"64MB",
         "statsInterval":"10s",
         "fileRWMode":"raw",
