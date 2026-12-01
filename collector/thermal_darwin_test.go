@@ -83,12 +83,29 @@ func TestThermalState(t *testing.T) {
 			}
 		}
 		slices.Sort(states)
-		if want := []string{"critical", "fair", "nominal", "serious"}; !slices.Equal(states, want) || active != 1 {
+		if want := []string{"critical", "fair", "nominal", "serious", "unknown"}; !slices.Equal(states, want) || active != 1 {
 			t.Errorf("got states %v (%d active), want %v with exactly one active", states, active, want)
 		}
 		return
 	}
 	t.Fatal("missing node_thermal_state")
+}
+
+func TestThermalStateIndex(t *testing.T) {
+	c := thermCollector{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for value, want := range map[int]string{
+		-1: "unknown",
+		0:  "nominal",
+		1:  "fair",
+		2:  "serious",
+		3:  "critical",
+		4:  "unknown",
+		42: "unknown",
+	} {
+		if got := thermalStateNames[c.thermalStateIndex(value)]; got != want {
+			t.Errorf("thermal state %d: got %q, want %q", value, got, want)
+		}
+	}
 }
 
 // Several IOHID services report the same product name, so the collector must

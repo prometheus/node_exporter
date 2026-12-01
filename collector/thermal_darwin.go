@@ -16,20 +16,14 @@
 package collector
 
 /*
-#cgo CFLAGS: -x objective-c
 #cgo LDFLAGS: -framework IOKit -framework CoreFoundation -framework Foundation
-#import <Foundation/NSProcessInfo.h>
 #include <stdio.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <IOKit/pwr_mgt/IOPM.h>
 
-static NSProcessInfoThermalState systemThermalState(void) {
-    @autoreleasepool {
-        return [[NSProcessInfo processInfo] thermalState];
-    }
-}
+long systemThermalState(void);
 
 struct ref_with_ret {
     CFDictionaryRef ref;
@@ -71,12 +65,10 @@ type thermCollector struct {
 
 const thermal = "thermal"
 
-var thermalStateNames = [...]string{
-	C.NSProcessInfoThermalStateNominal:  "nominal",
-	C.NSProcessInfoThermalStateFair:     "fair",
-	C.NSProcessInfoThermalStateSerious:  "serious",
-	C.NSProcessInfoThermalStateCritical: "critical",
-}
+// The known states are indexed by NSProcessInfoThermalState. Keep the fallback last.
+var thermalStateNames = [...]string{"nominal", "fair", "serious", "critical", "unknown"}
+
+const unknownThermalState = len(thermalStateNames) - 1
 
 // errNoCPUPowerStatus is returned when the system does not report any CPU power
 // status. Apple Silicon does not implement IOPMCopyCPUPowerStatus, so this is an
@@ -128,7 +120,7 @@ func NewThermCollector(logger *slog.Logger) (Collector, error) {
 		state: typedDesc{
 			desc: prometheus.NewDesc(
 				prometheus.BuildFQName(namespace, thermal, "state"),
-				"Whether the system is in the given macOS thermal state (1 for the current state, 0 otherwise).",
+				"Whether the system is in the given macOS thermal state (1 for the current state, 0 otherwise). An unrecognized state is reported as unknown.",
 				[]string{"state"}, nil,
 			),
 			valueType: prometheus.GaugeValue,
@@ -137,16 +129,22 @@ func NewThermCollector(logger *slog.Logger) (Collector, error) {
 	}, nil
 }
 
+func (c *thermCollector) thermalStateIndex(current int) int {
+	if current < 0 || current >= unknownThermalState {
+		c.logger.Debug("Unknown macOS thermal state", "state", current)
+		return unknownThermalState
+	}
+	return current
+}
+
 func (c *thermCollector) Update(ch chan<- prometheus.Metric) error {
-	current := int(C.systemThermalState())
-	if current >= 0 && current < len(thermalStateNames) {
-		for i, state := range thermalStateNames {
-			var active float64
-			if i == current {
-				active = 1
-			}
-			ch <- c.state.mustNewConstMetric(active, state)
+	current := c.thermalStateIndex(int(C.systemThermalState()))
+	for i, state := range thermalStateNames {
+		var active float64
+		if i == current {
+			active = 1
 		}
+		ch <- c.state.mustNewConstMetric(active, state)
 	}
 
 	cpuPowerStatus, err := fetchCPUPowerStatus()
