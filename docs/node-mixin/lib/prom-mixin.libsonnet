@@ -20,6 +20,11 @@ local tableTransformation = table.queryOptions.transformation;
 
 {
 
+  intervalVariable(config)::
+    variable.interval.new('interval', config.intervalOptions)
+    + variable.interval.withAutoOption(config.intervalAutoCount, config.minimumTimeInterval)
+    + variable.interval.generalOptions.withLabel('Interval'),
+
   new(config=null, platform=null, uid=null):: {
 
     local prometheusDatasourceVariable = variable.datasource.new(
@@ -70,6 +75,7 @@ local tableTransformation = table.queryOptions.transformation;
 
     local idleCPU =
       timeSeriesPanel.new('CPU Usage')
+      + tsQueryOptions.withInterval('$interval')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withUnit('percentunit')
       + tsCustom.stacking.withMode('normal')
@@ -95,6 +101,7 @@ local tableTransformation = table.queryOptions.transformation;
 
     local systemLoad =
       timeSeriesPanel.new('Load Average')
+      + tsQueryOptions.withInterval('$interval')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withUnit('short')
       + tsStandardOptions.withMin(0)
@@ -110,6 +117,7 @@ local tableTransformation = table.queryOptions.transformation;
 
     local memoryGraphPanelPrototype =
       timeSeriesPanel.new('Memory Usage')
+      + tsQueryOptions.withInterval('$interval')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withUnit('bytes')
       + tsStandardOptions.withMin(0)
@@ -194,6 +202,7 @@ local tableTransformation = table.queryOptions.transformation;
     // NOTE: avg() is used to circumvent a label change caused by a node_exporter rollout.
     local memoryGaugePanelPrototype =
       gaugePanel.new('Memory Usage')
+      + gaugePanel.queryOptions.withInterval('$interval')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + gaugePanel.standardOptions.thresholds.withSteps([
         gaugeStep.withColor('rgba(50, 172, 45, 0.97)'),
@@ -261,6 +270,7 @@ local tableTransformation = table.queryOptions.transformation;
 
     local diskIO =
       timeSeriesPanel.new('Disk I/O')
+      + tsQueryOptions.withInterval('$interval')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withMin(0)
       + tsCustom.withFillOpacity(0)
@@ -424,6 +434,7 @@ local tableTransformation = table.queryOptions.transformation;
 
     local networkReceived =
       timeSeriesPanel.new('Network Received')
+      + tsQueryOptions.withInterval('$interval')
       + timeSeriesPanel.panelOptions.withDescription('Network received (bits/s)')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withUnit('bps')
@@ -439,6 +450,7 @@ local tableTransformation = table.queryOptions.transformation;
 
     local networkTransmitted =
       timeSeriesPanel.new('Network Transmitted')
+      + tsQueryOptions.withInterval('$interval')
       + timeSeriesPanel.panelOptions.withDescription('Network transmitted (bits/s)')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withUnit('bps')
@@ -493,6 +505,7 @@ local tableTransformation = table.queryOptions.transformation;
         prometheusDatasourceVariable,
         clusterVariable,
         instanceVariable,
+        $.intervalVariable(config),
       ],
 
     dashboard: if platform == 'Linux' then

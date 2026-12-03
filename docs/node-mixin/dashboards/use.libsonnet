@@ -12,6 +12,7 @@ local tsCustom = timeSeriesPanel.fieldConfig.defaults.custom;
 local tsLegend = tsOptions.legend;
 
 local c = import '../config.libsonnet';
+local nodemixin = import '../lib/prom-mixin.libsonnet';
 
 local datasource = variable.datasource.new(
   'datasource', 'prometheus'
@@ -24,7 +25,8 @@ local tsCommonPanelOptions =
   + tsCustom.withShowPoints('never')
   + tsLegend.withShowLegend(false)
   + tsOptions.tooltip.withMode('multi')
-  + tsOptions.tooltip.withSort('desc');
+  + tsOptions.tooltip.withSort('desc')
+  + tsQueryOptions.withInterval('$interval');
 
 local CPUUtilisation =
   timeSeriesPanel.new(
@@ -137,6 +139,7 @@ local diskSpaceUtilisation =
                              )
                              + variable.query.refresh.onTime()
                              + variable.query.withSort(asc=true),
+                             nodemixin.intervalVariable($._config),
                            ])
                            + dashboard.withPanels(
                              grafana.util.grid.makeGrid([
@@ -200,6 +203,7 @@ local diskSpaceUtilisation =
                            + dashboard.withVariables([
                              datasource,
                              $._clusterVariable,
+                             nodemixin.intervalVariable($._config),
                            ])
                            + dashboard.withPanels(
                              grafana.util.grid.makeGrid([
@@ -328,6 +332,7 @@ local diskSpaceUtilisation =
                            + dashboard.withUid(std.md5('node-multicluster-rsrc-use.json'))
                            + dashboard.withVariables([
                              datasource,
+                             nodemixin.intervalVariable($._config),
                            ])
                            + dashboard.withPanels(
                              grafana.util.grid.makeGrid([
