@@ -1,6 +1,6 @@
 ## master / unreleased
 
-* [CHANGE] diskstats: Remove legacy Darwin read and written sector metrics; use the byte counters instead.
+* [CHANGE] diskstats: Deprecate Darwin sector metrics, add `--collector.diskstats.enable-darwin-sectors-metric` flag (default true, changes to false in v2.0) #3851
 
 ## 1.13.1 / 2026-11-19
 
