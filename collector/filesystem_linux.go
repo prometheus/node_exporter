@@ -83,18 +83,19 @@ func (c *filesystemCollector) GetStats() ([]filesystemStats, error) {
 			}
 
 			stuckMountsMtx.Lock()
-			if _, ok := stuckMounts[labels.mountPoint]; ok {
+			_, stuck := stuckMounts[labels.mountPoint]
+			stuckMountsMtx.Unlock()
+
+			if stuck {
 				labels.deviceError = "mountpoint timeout"
-				stats = append(stats, filesystemStats{
+				c.logger.Debug("Mount point is in an unresponsive state", "mountpoint", labels.mountPoint)
+				statChan <- filesystemStats{
 					labels:      labels,
 					deviceError: 1,
-				})
-				c.logger.Debug("Mount point is in an unresponsive state", "mountpoint", labels.mountPoint)
-				stuckMountsMtx.Unlock()
+				}
 				continue
 			}
 
-			stuckMountsMtx.Unlock()
 			labelChan <- labels
 		}
 		close(labelChan)
@@ -115,7 +116,7 @@ func (c *filesystemCollector) processStat(labels filesystemLabels) filesystemSta
 	}
 
 	success := make(chan struct{})
-	go stuckMountWatcher(labels.mountPoint, success, c.logger)
+	go stuckMountWatcher(labels.mountPoint, *mountTimeout, success, c.logger)
 
 	buf := new(unix.Statfs_t)
 	err := unix.Statfs(rootfsFilePath(labels.mountPoint), buf)
@@ -159,8 +160,8 @@ func (c *filesystemCollector) processStat(labels filesystemLabels) filesystemSta
 // stuckMountWatcher listens on the given success channel and if the channel closes
 // then the watcher does nothing. If instead the timeout is reached, the
 // mount point that is being watched is marked as stuck.
-func stuckMountWatcher(mountPoint string, success chan struct{}, logger *slog.Logger) {
-	mountCheckTimer := time.NewTimer(*mountTimeout)
+func stuckMountWatcher(mountPoint string, timeout time.Duration, success chan struct{}, logger *slog.Logger) {
+	mountCheckTimer := time.NewTimer(timeout)
 	defer mountCheckTimer.Stop()
 	select {
 	case <-success:
