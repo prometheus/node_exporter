@@ -21,7 +21,10 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/procfs"
+	"github.com/prometheus/procfs/sysfs"
 )
 
 func copyStats(d, s map[int64]procfs.CPUStat) {
@@ -201,5 +204,44 @@ func TestCPUOffline(t *testing.T) {
 	got = c.cpuStats
 	if !reflect.DeepEqual(want, got) {
 		t.Fatalf("should have %v CPU Stat: got %v", want, got)
+	}
+}
+
+// CPUs that cannot be taken offline, such as the boot CPU on x86, have no
+// "online" file in sysfs. The online status of the other CPUs must still be
+// exported, and the CPU without the file must be reported as online.
+func TestCPUOnlineWithoutCPU0OnlineFile(t *testing.T) {
+	fs, err := sysfs.NewFS("fixtures/sys/cpu_online")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &cpuCollector{
+		sysfs: fs,
+		cpuOnline: prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, cpuCollectorSubsystem, "online"),
+			"CPUs that are online and being scheduled.",
+			[]string{"cpu"}, nil,
+		),
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	ch := make(chan prometheus.Metric, 16)
+	if err := c.updateOnline(ch); err != nil {
+		t.Fatal(err)
+	}
+	close(ch)
+
+	got := map[string]float64{}
+	for m := range ch {
+		var pb dto.Metric
+		if err := m.Write(&pb); err != nil {
+			t.Fatal(err)
+		}
+		got[pb.GetLabel()[0].GetValue()] = pb.GetGauge().GetValue()
+	}
+
+	want := map[string]float64{"0": 1, "1": 1, "2": 0}
+	if !reflect.DeepEqual(want, got) {
+		t.Fatalf("unexpected node_cpu_online values: want %v, got %v", want, got)
 	}
 }
