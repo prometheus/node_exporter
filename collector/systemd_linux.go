@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,6 +57,7 @@ var (
 	enableTaskMetrics      = kingpin.Flag("collector.systemd.enable-task-metrics", "Enables service unit tasks metrics unit_tasks_current and unit_tasks_max").Bool()
 	enableRestartsMetrics  = kingpin.Flag("collector.systemd.enable-restarts-metrics", "Enables service unit metric service_restart_total").Bool()
 	enableStartTimeMetrics = kingpin.Flag("collector.systemd.enable-start-time-metrics", "Enables service unit metric unit_start_time_seconds").Bool()
+	enableSubStateMetrics  = kingpin.Flag("collector.systemd.enable-sub-state-metrics", "Enables unit metric unit_sub_state, which adds one series per unit and valid sub-state").Bool()
 
 	systemdVersionRE = regexp.MustCompile(`[0-9]{3,}(\.[0-9]+)?`)
 )
@@ -63,6 +65,7 @@ var (
 type systemdCollector struct {
 	unitDesc                      *prometheus.Desc
 	unitStartTimeDesc             *prometheus.Desc
+	unitSubStateDesc              *prometheus.Desc
 	unitTasksCurrentDesc          *prometheus.Desc
 	unitTasksMaxDesc              *prometheus.Desc
 	systemRunningDesc             *prometheus.Desc
@@ -82,6 +85,56 @@ type systemdCollector struct {
 
 var unitStatesName = []string{"active", "activating", "deactivating", "inactive", "failed"}
 
+// unitSubStatesName lists the sub-states systemd defines for each unit type,
+// as printed by `systemctl --state=help`. A sub-state is only meaningful
+// together with the unit type, so the type is taken from the unit name suffix.
+var unitSubStatesName = map[string][]string{
+	".automount": {"dead", "waiting", "running", "failed"},
+	".device":    {"dead", "tentative", "plugged"},
+	".mount": {
+		"dead", "mounting", "mounting-done", "mounted", "remounting", "unmounting",
+		"remounting-sigterm", "remounting-sigkill", "unmounting-sigterm",
+		"unmounting-sigkill", "failed",
+	},
+	".path":  {"dead", "waiting", "running", "failed"},
+	".scope": {"dead", "running", "abandoned", "stop-sigterm", "stop-sigkill", "failed"},
+	".service": {
+		"dead", "start-pre", "start", "start-post", "running", "exited", "reload",
+		"stop", "stop-sigabrt", "stop-sigterm", "stop-sigkill", "stop-post",
+		"final-sigterm", "final-sigkill", "failed", "auto-restart",
+	},
+	".slice": {"dead", "active"},
+	".socket": {
+		"dead", "start-pre", "start-chown", "start-post", "listening", "running",
+		"stop-pre", "stop-pre-sigterm", "stop-pre-sigkill", "stop-post",
+		"final-sigterm", "final-sigkill", "failed",
+	},
+	".swap": {
+		"dead", "activating", "activating-done", "active", "deactivating",
+		"deactivating-sigterm", "deactivating-sigkill", "failed",
+	},
+	".target": {"dead", "active"},
+	".timer":  {"dead", "waiting", "running", "elapsed", "failed"},
+}
+
+// unitSubStates returns the sub-states to expose for a unit. These are the
+// documented sub-states of the unit type, plus the current sub-state when
+// systemd reports one that is not in the list, for example from a newer
+// systemd release.
+func unitSubStates(u unit) []string {
+	var known []string
+	for suffix, subStates := range unitSubStatesName {
+		if strings.HasSuffix(u.Name, suffix) {
+			known = subStates
+			break
+		}
+	}
+	if u.SubState == "" || slices.Contains(known, u.SubState) {
+		return known
+	}
+	return append(slices.Clone(known), u.SubState)
+}
+
 func init() {
 	registerCollector("systemd", defaultDisabled, NewSystemdCollector)
 }
@@ -97,6 +150,10 @@ func NewSystemdCollector(logger *slog.Logger) (Collector, error) {
 	unitStartTimeDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, subsystem, "unit_start_time_seconds"),
 		"Start time of the unit since unix epoch in seconds.", []string{"name"}, nil,
+	)
+	unitSubStateDesc := prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, subsystem, "unit_sub_state"),
+		"Systemd unit sub-state, 1 for the current sub-state of the unit and 0 for the other sub-states of its type.", []string{"name", "sub_state"}, nil,
 	)
 	unitTasksCurrentDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, subsystem, "unit_tasks_current"),
@@ -160,6 +217,7 @@ func NewSystemdCollector(logger *slog.Logger) (Collector, error) {
 	return &systemdCollector{
 		unitDesc:                      unitDesc,
 		unitStartTimeDesc:             unitStartTimeDesc,
+		unitSubStateDesc:              unitSubStateDesc,
 		unitTasksCurrentDesc:          unitTasksCurrentDesc,
 		unitTasksMaxDesc:              unitTasksMaxDesc,
 		systemRunningDesc:             systemRunningDesc,
@@ -238,6 +296,14 @@ func (c *systemdCollector) Update(ch chan<- prometheus.Metric) error {
 		})
 	}
 
+	if *enableSubStateMetrics {
+		wg.Go(func() {
+			begin := time.Now()
+			c.collectUnitSubStateMetrics(ch, units)
+			c.logger.Debug("collectUnitSubStateMetrics took", "duration_seconds", time.Since(begin).Seconds())
+		})
+	}
+
 	if *enableTaskMetrics {
 		wg.Go(func() {
 			begin := time.Now()
@@ -306,6 +372,22 @@ func (c *systemdCollector) collectUnitStatusMetrics(conn *dbus.Conn, ch chan<- p
 					c.nRestartsDesc, prometheus.CounterValue,
 					float64(restartsCount.Value.Value().(uint32)), unit.Name)
 			}
+		}
+	}
+}
+
+// collectUnitSubStateMetrics uses the sub-state already returned by the unit
+// listing, so it needs no extra dbus calls.
+func (c *systemdCollector) collectUnitSubStateMetrics(ch chan<- prometheus.Metric, units []unit) {
+	for _, unit := range units {
+		for _, subState := range unitSubStates(unit) {
+			isCurrent := 0.0
+			if subState == unit.SubState {
+				isCurrent = 1.0
+			}
+			ch <- prometheus.MustNewConstMetric(
+				c.unitSubStateDesc, prometheus.GaugeValue, isCurrent,
+				unit.Name, subState)
 		}
 	}
 }
