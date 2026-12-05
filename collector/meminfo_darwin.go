@@ -26,18 +26,41 @@ import (
 	"log/slog"
 	"unsafe"
 
+	"github.com/alecthomas/kingpin/v2"
 	"golang.org/x/sys/unix"
 )
 
+var meminfoDarwinLegacySwap = kingpin.Flag("collector.meminfo.darwin-legacy-swap", "Report Darwin pager page-ins and page-outs as swapped bytes. When false, report swap-ins and swap-outs. The default will change to false in 2.0.0.").Default("true").Bool()
+
 type meminfoCollector struct {
-	logger *slog.Logger
+	logger     *slog.Logger
+	legacySwap bool
 }
 
 // NewMeminfoCollector returns a new Collector exposing memory stats.
 func NewMeminfoCollector(logger *slog.Logger) (Collector, error) {
+	if *meminfoDarwinLegacySwap {
+		logger.Warn("--collector.meminfo.darwin-legacy-swap is enabled, so node_memory_swapped_{in,out}_bytes_total report all pager I/O; the default will change to false in 2.0.0")
+	}
 	return &meminfoCollector{
-		logger: logger,
+		logger:     logger,
+		legacySwap: *meminfoDarwinLegacySwap,
 	}, nil
+}
+
+// darwinPagerCounts holds the vm_statistics64 page counters behind the swapped metrics.
+type darwinPagerCounts struct {
+	pageins, pageouts, swapins, swapouts uint64
+}
+
+// darwinSwappedPages returns the pages to report as swapped in and out. pageins and
+// pageouts count all pager I/O, most of it file-backed; swapins and swapouts count
+// pages moved to and from swap via compressor segments.
+func darwinSwappedPages(c darwinPagerCounts, legacy bool) (in, out uint64) {
+	if legacy {
+		return c.pageins, c.pageouts
+	}
+	return c.swapins, c.swapouts
 }
 
 func (c *meminfoCollector) getMemInfo() (map[string]float64, error) {
@@ -71,14 +94,20 @@ func (c *meminfoCollector) getMemInfo() (map[string]float64, error) {
 	C.host_page_size(C.host_t(host), &pageSize)
 
 	ps := float64(pageSize)
+	swappedIn, swappedOut := darwinSwappedPages(darwinPagerCounts{
+		pageins:  uint64(vmstat.pageins),
+		pageouts: uint64(vmstat.pageouts),
+		swapins:  uint64(vmstat.swapins),
+		swapouts: uint64(vmstat.swapouts),
+	}, c.legacySwap)
 	return map[string]float64{
 		"active_bytes":            ps * float64(vmstat.active_count),
 		"compressed_bytes":        ps * float64(vmstat.compressor_page_count),
 		"inactive_bytes":          ps * float64(vmstat.inactive_count),
 		"wired_bytes":             ps * float64(vmstat.wire_count),
 		"free_bytes":              ps * float64(vmstat.free_count),
-		"swapped_in_bytes_total":  ps * float64(vmstat.pageins),
-		"swapped_out_bytes_total": ps * float64(vmstat.pageouts),
+		"swapped_in_bytes_total":  ps * float64(swappedIn),
+		"swapped_out_bytes_total": ps * float64(swappedOut),
 		"internal_bytes":          ps * float64(vmstat.internal_page_count),
 		"purgeable_bytes":         ps * float64(vmstat.purgeable_count),
 		"total_bytes":             float64(total),

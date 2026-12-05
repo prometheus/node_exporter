@@ -93,6 +93,11 @@ Note that if a configured collector reads no data because it can't find a file i
 the success status will be 0. This is intentional to provide a way to detect faild drivers and similar
 problems.
 
+On Darwin, `--collector.meminfo.darwin-legacy-swap` defaults to `true`, so
+`node_memory_swapped_in_bytes_total` and `node_memory_swapped_out_bytes_total` report all pager
+page-ins and page-outs. Set it to `false` to report swap-ins and swap-outs. The default will change
+to `false` in 2.0.0.
+
 ### Include & Exclude flags
 
 A few collectors can be configured to include or exclude certain patterns using dedicated flags. The exclude flags are used to indicate "all except", while the include flags are used to say "none except". Note that these flags are mutually exclusive on collectors that support both.
