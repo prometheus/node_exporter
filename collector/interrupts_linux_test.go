@@ -17,6 +17,7 @@ package collector
 
 import (
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -66,5 +67,34 @@ func TestInterruptsArm(t *testing.T) {
 
 	if _, ok := interrupts["IPI0"]; !ok {
 		t.Errorf("IPI0 label not found in interrupts")
+	}
+}
+
+// /proc/interrupts only has columns for the online CPUs, so the CPU numbers
+// have to be taken from the header.
+func TestInterruptsOfflineCPU(t *testing.T) {
+	file, err := os.Open("fixtures/proc/interrupts_offline_cpu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	interrupts, err := parseInterrupts(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"1", "NMI"} {
+		intr, ok := interrupts[name]
+		if !ok {
+			t.Fatalf("interrupt %s not found", name)
+		}
+		if want, got := []string{"0", "2", "3"}, intr.cpus; !slices.Equal(want, got) {
+			t.Errorf("want interrupt %s cpus %v, got %v", name, want, got)
+		}
+	}
+
+	if want, got := "6211", interrupts["NMI"].values[1]; want != got {
+		t.Errorf("want interrupts value %s, got %s", want, got)
 	}
 }
