@@ -20,6 +20,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -166,6 +167,47 @@ func TestHwmonHumidityRatio(t *testing.T) {
 			t.Fatalf("expected one %s sample, got %d", fam.GetName(), len(fam.Metric))
 		}
 		if got := fam.Metric[0].GetGauge().GetValue(); math.Abs(got-expected) > 1e-9 {
+			t.Errorf("%s = %v, want %v", fam.GetName(), got, expected)
+		}
+	}
+	for name := range want {
+		t.Errorf("metric %s not found", name)
+	}
+}
+
+// Limit alarms such as temp1_crit_alarm and in0_min_alarm are 0 or 1, like
+// the plain alarm files, so they must not get a unit or be scaled.
+func TestHwmonLimitAlarms(t *testing.T) {
+	prev := *sysPath
+	t.Cleanup(func() { *sysPath = prev })
+	*sysPath = "fixtures/sys/hwmon/alarms"
+
+	reg := prometheus.NewRegistry()
+	if err := reg.Register(testHwmonCollector{c: newTestHwmonCollector()}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+
+	want := map[string]float64{
+		"node_hwmon_in_min_alarm":    1,
+		"node_hwmon_temp_crit_alarm": 1,
+	}
+	for _, fam := range families {
+		if strings.HasSuffix(fam.GetName(), "_alarm_volts") || strings.HasSuffix(fam.GetName(), "_alarm_celsius") {
+			t.Errorf("unexpected metric %s", fam.GetName())
+		}
+		expected, ok := want[fam.GetName()]
+		if !ok {
+			continue
+		}
+		delete(want, fam.GetName())
+		if len(fam.Metric) != 1 {
+			t.Fatalf("expected one %s sample, got %d", fam.GetName(), len(fam.Metric))
+		}
+		if got := fam.Metric[0].GetGauge().GetValue(); got != expected {
 			t.Errorf("%s = %v, want %v", fam.GetName(), got, expected)
 		}
 	}

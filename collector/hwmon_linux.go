@@ -263,7 +263,7 @@ func (c *hwMonCollector) updateHwmon(ch chan<- prometheus.Metric, dir, hwmonName
 			}
 
 			// special elements, fault, alarm & beep should be handed out without units
-			if element == "fault" || element == "alarm" {
+			if element == "fault" || element == "alarm" || strings.HasSuffix(element, "_alarm") {
 				desc := prometheus.NewDesc(name, "Hardware sensor "+element+" status ("+sensorType+")", hwmonLabelDesc, nil)
 				ch <- prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, parsedValue, labels...)
 				continue
