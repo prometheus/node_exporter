@@ -18,8 +18,12 @@ import (
 	"log/slog"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 const debianBullseye string = `PRETTY_NAME="Debian GNU/Linux 11 (bullseye)"
@@ -145,5 +149,34 @@ func TestUpdateStruct(t *testing.T) {
 	}
 	if wantedVersion != c.version {
 		t.Errorf("Expected '%v' but got '%v'", wantedVersion, c.version)
+	}
+}
+
+func TestUpdateInvalidSupportEnd(t *testing.T) {
+	oldRootfsPath := *rootfsPath
+	*rootfsPath = "fixtures/os-release-invalid-support-end"
+	defer func() { *rootfsPath = oldRootfsPath }()
+
+	collector, err := NewOSCollector(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := collector.(*osReleaseCollector)
+	// Left over from an earlier scrape with a valid SUPPORT_END.
+	c.supportEnd = time.Unix(1, 0)
+
+	ch := make(chan prometheus.Metric, 3)
+	if err := c.Update(ch); err != nil {
+		t.Fatal(err)
+	}
+	close(ch)
+
+	var got []*prometheus.Desc
+	for m := range ch {
+		got = append(got, m.Desc())
+	}
+	want := []*prometheus.Desc{osInfoDesc, osVersionDesc}
+	if !slices.Equal(want, got) {
+		t.Fatalf("should have %v metrics: got %v", want, got)
 	}
 }

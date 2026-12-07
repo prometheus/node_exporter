@@ -170,10 +170,13 @@ func (c *osReleaseCollector) UpdateStruct(path string) error {
 		c.version = 0
 	}
 
+	c.supportEnd = time.Time{}
 	if c.os.SupportEnd != "" {
-		c.supportEnd, err = time.Parse(time.DateOnly, c.os.SupportEnd)
+		supportEnd, err := time.Parse(time.DateOnly, c.os.SupportEnd)
 		if err != nil {
-			return err
+			c.logger.Warn("failed to parse SUPPORT_END", "value", c.os.SupportEnd, "err", err)
+		} else {
+			c.supportEnd = supportEnd
 		}
 	}
 
@@ -204,7 +207,7 @@ func (c *osReleaseCollector) Update(ch chan<- prometheus.Metric) error {
 			c.os.ID, c.os.IDLike, c.os.Name)
 	}
 
-	if c.os.SupportEnd != "" {
+	if !c.supportEnd.IsZero() {
 		ch <- prometheus.MustNewConstMetric(osSupportEndDesc, prometheus.GaugeValue, float64(c.supportEnd.Unix()))
 	}
 
