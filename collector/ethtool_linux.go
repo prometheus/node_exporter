@@ -41,6 +41,7 @@ var (
 	ethtoolDeviceInclude   = kingpin.Flag("collector.ethtool.device-include", "Regexp of ethtool devices to include (mutually exclusive to device-exclude).").String()
 	ethtoolDeviceExclude   = kingpin.Flag("collector.ethtool.device-exclude", "Regexp of ethtool devices to exclude (mutually exclusive to device-include).").String()
 	ethtoolIncludedMetrics = kingpin.Flag("collector.ethtool.metrics-include", "Regexp of ethtool stats to include.").Default(".*").String()
+	ethtoolChannels        = kingpin.Flag("collector.ethtool.channels", "Enables ethtool channel metrics.").Bool()
 	ethtoolReceivedRegex   = regexp.MustCompile(`(^|_)rx(_|$)`)
 	ethtoolTransmitRegex   = regexp.MustCompile(`(^|_)tx(_|$)`)
 )
@@ -49,6 +50,7 @@ type Ethtool interface {
 	DriverInfo(string) (ethtool.DrvInfo, error)
 	Stats(string) (map[string]uint64, error)
 	LinkInfo(string) (ethtool.EthtoolCmd, error)
+	Channels(string) (ethtool.Channels, error)
 }
 
 type ethtoolLibrary struct {
@@ -67,6 +69,10 @@ func (e *ethtoolLibrary) LinkInfo(intf string) (ethtool.EthtoolCmd, error) {
 	var ethtoolCmd ethtool.EthtoolCmd
 	_, err := ethtoolCmd.CmdGet(intf)
 	return ethtoolCmd, err
+}
+
+func (e *ethtoolLibrary) Channels(intf string) (ethtool.Channels, error) {
+	return e.ethtool.GetChannels(intf)
 }
 
 type ethtoolCollector struct {
@@ -197,6 +203,48 @@ func makeEthtoolCollector(logger *slog.Logger) (*ethtoolCollector, error) {
 			"autonegotiate": prometheus.NewDesc(
 				prometheus.BuildFQName(namespace, "network", "autonegotiate"),
 				"If this port is using autonegotiate",
+				[]string{"device"}, nil,
+			),
+
+			// channel info
+			"channels_rx_max": prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "ethtool", "channels_receive_maximum"),
+				"Maximum number of receive channels the driver supports",
+				[]string{"device"}, nil,
+			),
+			"channels_tx_max": prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "ethtool", "channels_transmit_maximum"),
+				"Maximum number of transmit channels the driver supports",
+				[]string{"device"}, nil,
+			),
+			"channels_other_max": prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "ethtool", "channels_other_maximum"),
+				"Maximum number of other channels the driver supports",
+				[]string{"device"}, nil,
+			),
+			"channels_combined_max": prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "ethtool", "channels_combined_maximum"),
+				"Maximum number of combined channels the driver supports",
+				[]string{"device"}, nil,
+			),
+			"channels_rx_count": prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "ethtool", "channels_receive_count"),
+				"Current number of receive channels configured",
+				[]string{"device"}, nil,
+			),
+			"channels_tx_count": prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "ethtool", "channels_transmit_count"),
+				"Current number of transmit channels configured",
+				[]string{"device"}, nil,
+			),
+			"channels_other_count": prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "ethtool", "channels_other_count"),
+				"Current number of other channels configured",
+				[]string{"device"}, nil,
+			),
+			"channels_combined_count": prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "ethtool", "channels_combined_count"),
+				"Current number of combined channels configured",
 				[]string{"device"}, nil,
 			),
 		},
@@ -369,6 +417,36 @@ func (c *ethtoolCollector) updateSpeeds(ch chan<- prometheus.Metric, prefix, dev
 	}
 }
 
+func (c *ethtoolCollector) updateChannels(ch chan<- prometheus.Metric, device string) error {
+	channels, err := c.ethtool.Channels(device)
+	if err != nil {
+		return err
+	}
+
+	ch <- prometheus.MustNewConstMetric(c.entry("channels_rx_max"), prometheus.GaugeValue, float64(channels.MaxRx), device)
+	ch <- prometheus.MustNewConstMetric(c.entry("channels_tx_max"), prometheus.GaugeValue, float64(channels.MaxTx), device)
+	ch <- prometheus.MustNewConstMetric(c.entry("channels_other_max"), prometheus.GaugeValue, float64(channels.MaxOther), device)
+	ch <- prometheus.MustNewConstMetric(c.entry("channels_combined_max"), prometheus.GaugeValue, float64(channels.MaxCombined), device)
+	ch <- prometheus.MustNewConstMetric(c.entry("channels_rx_count"), prometheus.GaugeValue, float64(channels.RxCount), device)
+	ch <- prometheus.MustNewConstMetric(c.entry("channels_tx_count"), prometheus.GaugeValue, float64(channels.TxCount), device)
+	ch <- prometheus.MustNewConstMetric(c.entry("channels_other_count"), prometheus.GaugeValue, float64(channels.OtherCount), device)
+	ch <- prometheus.MustNewConstMetric(c.entry("channels_combined_count"), prometheus.GaugeValue, float64(channels.CombinedCount), device)
+
+	return nil
+}
+
+func (c *ethtoolCollector) logError(control, device string, err error) {
+	if errno, ok := err.(syscall.Errno); ok {
+		if err == unix.EOPNOTSUPP {
+			c.logger.Debug("ethtool info error", "err", err, "control", control, "device", device, "errno", uint(errno))
+		} else if errno != 0 {
+			c.logger.Error("ethtool info error", "err", err, "control", control, "device", device, "errno", uint(errno))
+		}
+	} else {
+		c.logger.Error("ethtool info error", "err", err, "control", control, "device", device)
+	}
+}
+
 func (c *ethtoolCollector) Update(ch chan<- prometheus.Metric) error {
 	netClass, err := c.fs.NetClassDevices()
 	if err != nil {
@@ -425,6 +503,13 @@ func (c *ethtoolCollector) Update(ch chan<- prometheus.Metric) error {
 				}
 			} else {
 				c.logger.Error("ethtool driver info error", "err", err, "device", device)
+			}
+		}
+
+		if *ethtoolChannels {
+			err = c.updateChannels(ch, device)
+			if err != nil {
+				c.logError("channels", device, err)
 			}
 		}
 
