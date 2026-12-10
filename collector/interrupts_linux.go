@@ -46,7 +46,7 @@ func (c *interruptsCollector) Update(ch chan<- prometheus.Metric) (err error) {
 				return fmt.Errorf("invalid value %s in interrupts: %w", value, err)
 			}
 			if !c.includeZeros && fv == 0.0 {
-				c.logger.Debug("ignoring interrupt with zero value", "filter_name", filterName, "cpu", cpuNo)
+				c.logger.Debug("ignoring interrupt with zero value", "filter_name", filterName, "cpu", interrupt.cpus[cpuNo])
 				continue
 			}
 			ch <- c.desc.mustNewConstMetric(fv, interrupt.cpus[cpuNo], name, interrupt.info, interrupt.devices)

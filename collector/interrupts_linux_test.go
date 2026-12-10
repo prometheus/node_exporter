@@ -16,9 +16,15 @@
 package collector
 
 import (
+	"io"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 )
 
 func TestInterrupts(t *testing.T) {
@@ -96,5 +102,60 @@ func TestInterruptsOfflineCPU(t *testing.T) {
 
 	if want, got := "6211", interrupts["NMI"].values[1]; want != got {
 		t.Errorf("want interrupts value %s, got %s", want, got)
+	}
+}
+
+func TestInterruptsOfflineCPUUpdate(t *testing.T) {
+	data, err := os.ReadFile("fixtures/proc/interrupts_offline_cpu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "interrupts"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldProcPath := *procPath
+	*procPath = dir
+	defer func() { *procPath = oldProcPath }()
+
+	c := &interruptsCollector{
+		desc: typedDesc{prometheus.NewDesc(
+			namespace+"_interrupts_total",
+			"Interrupt details.",
+			interruptLabelNames, nil,
+		), prometheus.CounterValue},
+		logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		nameFilter:   newDeviceFilter("", ""),
+		includeZeros: true,
+	}
+
+	ch := make(chan prometheus.Metric)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- c.Update(ch)
+		close(ch)
+	}()
+
+	var nmiCPUs []string
+	for m := range ch {
+		var pb dto.Metric
+		if err := m.Write(&pb); err != nil {
+			t.Fatal(err)
+		}
+		labels := map[string]string{}
+		for _, l := range pb.GetLabel() {
+			labels[l.GetName()] = l.GetValue()
+		}
+		if labels["type"] == "NMI" {
+			nmiCPUs = append(nmiCPUs, labels["cpu"])
+		}
+	}
+	if err := <-errCh; err != nil {
+		t.Fatal(err)
+	}
+
+	slices.Sort(nmiCPUs)
+	if want := []string{"0", "2", "3"}; !slices.Equal(want, nmiCPUs) {
+		t.Errorf("want NMI cpu labels %v, got %v", want, nmiCPUs)
 	}
 }
