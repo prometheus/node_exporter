@@ -1,0 +1,8 @@
+           CPU0       CPU2       CPU3       
+  0:         18          0          0  IR-IO-APIC-edge      timer
+  1:      17960         28         28  IR-IO-APIC-edge      i8042
+ 12:     380847        240        198  IR-IO-APIC-edge      i8042
+NMI:         47       6211       4968   Non-maskable interrupts
+LOC:  174326351  168393257  130980079   Local timer interrupts
+ERR:          0
+MIS:          0

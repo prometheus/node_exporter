@@ -46,16 +46,17 @@ func (c *interruptsCollector) Update(ch chan<- prometheus.Metric) (err error) {
 				return fmt.Errorf("invalid value %s in interrupts: %w", value, err)
 			}
 			if !c.includeZeros && fv == 0.0 {
-				c.logger.Debug("ignoring interrupt with zero value", "filter_name", filterName, "cpu", cpuNo)
+				c.logger.Debug("ignoring interrupt with zero value", "filter_name", filterName, "cpu", interrupt.cpus[cpuNo])
 				continue
 			}
-			ch <- c.desc.mustNewConstMetric(fv, strconv.Itoa(cpuNo), name, interrupt.info, interrupt.devices)
+			ch <- c.desc.mustNewConstMetric(fv, interrupt.cpus[cpuNo], name, interrupt.info, interrupt.devices)
 		}
 	}
 	return err
 }
 
 type interrupt struct {
+	cpus    []string // CPU number of each entry in values
 	info    string
 	devices string
 	values  []string
@@ -80,7 +81,13 @@ func parseInterrupts(r io.Reader) (map[string]interrupt, error) {
 	if !scanner.Scan() {
 		return nil, errors.New("interrupts empty")
 	}
-	cpuNum := len(strings.Fields(scanner.Text())) // one header per cpu
+	// One header per CPU. Only online CPUs have a column, so the position of
+	// a column is not necessarily the number of its CPU.
+	cpus := strings.Fields(scanner.Text())
+	for i, cpu := range cpus {
+		cpus[i] = strings.TrimPrefix(cpu, "CPU")
+	}
+	cpuNum := len(cpus)
 
 	for scanner.Scan() {
 		// On aarch64 there can be zero space between the name/label
@@ -95,6 +102,7 @@ func parseInterrupts(r io.Reader) (map[string]interrupt, error) {
 			}
 			intName := strings.TrimLeft(group[0], " ")
 			intr := interrupt{
+				cpus:   cpus,
 				values: parts[0:cpuNum],
 			}
 
