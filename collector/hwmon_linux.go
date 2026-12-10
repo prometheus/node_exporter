@@ -12,37 +12,38 @@
 // limitations under the License.
 
 //go:build !nohwmon
-// +build !nohwmon
 
 package collector
 
 import (
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/alecthomas/kingpin/v2"
-	"github.com/go-kit/log"
-	"github.com/go-kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/sys/unix"
 )
 
 var (
-	collectorHWmonChipInclude = kingpin.Flag("collector.hwmon.chip-include", "Regexp of hwmon chip to include (mutually exclusive to device-exclude).").String()
-	collectorHWmonChipExclude = kingpin.Flag("collector.hwmon.chip-exclude", "Regexp of hwmon chip to exclude (mutually exclusive to device-include).").String()
+	collectorHWmonChipInclude   = kingpin.Flag("collector.hwmon.chip-include", "Regexp of hwmon chip to include (mutually exclusive to device-exclude).").String()
+	collectorHWmonChipExclude   = kingpin.Flag("collector.hwmon.chip-exclude", "Regexp of hwmon chip to exclude (mutually exclusive to device-include).").String()
+	collectorHWmonSensorInclude = kingpin.Flag("collector.hwmon.sensor-include", "Regexp of hwmon sensor to include (mutually exclusive to sensor-exclude).").String()
+	collectorHWmonSensorExclude = kingpin.Flag("collector.hwmon.sensor-exclude", "Regexp of hwmon sensor to exclude (mutually exclusive to sensor-include).").String()
 
-	hwmonInvalidMetricChars = regexp.MustCompile("[^a-z0-9:_]")
-	hwmonFilenameFormat     = regexp.MustCompile(`^(?P<type>[^0-9]+)(?P<id>[0-9]*)?(_(?P<property>.+))?$`)
-	hwmonLabelDesc          = []string{"chip", "sensor"}
-	hwmonChipNameLabelDesc  = []string{"chip", "chip_name"}
-	hwmonSensorTypes        = []string{
+	hwmonFilenameFormat    = regexp.MustCompile(`^(?P<type>[^0-9]+)(?P<id>[0-9]*)?(_(?P<property>.+))?$`)
+	hwmonLabelDesc         = []string{"chip", "sensor"}
+	hwmonChipNameLabelDesc = []string{"chip", "chip_name"}
+	hwmonSensorTypes       = []string{
 		"vrm", "beep_enable", "update_interval", "in", "cpu", "fan",
 		"pwm", "temp", "curr", "power", "energy", "humidity",
-		"intrusion",
+		"intrusion", "freq",
 	}
 )
 
@@ -52,27 +53,21 @@ func init() {
 
 type hwMonCollector struct {
 	deviceFilter deviceFilter
-	logger       log.Logger
+	sensorFilter deviceFilter
+	logger       *slog.Logger
 }
 
 // NewHwMonCollector returns a new Collector exposing /sys/class/hwmon stats
 // (similar to lm-sensors).
-func NewHwMonCollector(logger log.Logger) (Collector, error) {
-
+func NewHwMonCollector(logger *slog.Logger) (Collector, error) {
 	return &hwMonCollector{
 		logger:       logger,
 		deviceFilter: newDeviceFilter(*collectorHWmonChipExclude, *collectorHWmonChipInclude),
+		sensorFilter: newDeviceFilter(*collectorHWmonSensorExclude, *collectorHWmonSensorInclude),
 	}, nil
 }
 
-func cleanMetricName(name string) string {
-	lower := strings.ToLower(name)
-	replaced := hwmonInvalidMetricChars.ReplaceAllLiteralString(lower, "_")
-	cleaned := strings.Trim(replaced, "_")
-	return cleaned
-}
-
-func addValueFile(data map[string]map[string]string, sensor string, prop string, file string) {
+func addValueFile(data map[string]map[string]string, sensor, prop, file string) {
 	raw, err := sysReadFile(file)
 	if err != nil {
 		return
@@ -103,6 +98,9 @@ func sysReadFile(file string) ([]byte, error) {
 	n, err := unix.Read(int(f.Fd()), b)
 	if err != nil {
 		return nil, err
+	}
+	if n < 0 {
+		return nil, fmt.Errorf("failed to read file: %q, read returned negative bytes value: %d", file, n)
 	}
 
 	return b[:n], nil
@@ -147,29 +145,16 @@ func collectSensorData(dir string, data map[string]map[string]string) error {
 			continue
 		}
 
-		for _, t := range hwmonSensorTypes {
-			if t == sensorType {
-				addValueFile(data, sensorType+strconv.Itoa(sensorNum), sensorProperty, filepath.Join(dir, file.Name()))
-				break
-			}
+		if slices.Contains(hwmonSensorTypes, sensorType) {
+			addValueFile(data, sensorType+strconv.Itoa(sensorNum), sensorProperty, filepath.Join(dir, file.Name()))
 		}
 	}
 	return nil
 }
 
-func (c *hwMonCollector) updateHwmon(ch chan<- prometheus.Metric, dir string) error {
-	hwmonName, err := c.hwmonName(dir)
-	if err != nil {
-		return err
-	}
-
-	if c.deviceFilter.ignored(hwmonName) {
-		level.Debug(c.logger).Log("msg", "ignoring hwmon chip", "chip", hwmonName)
-		return nil
-	}
-
+func (c *hwMonCollector) updateHwmon(ch chan<- prometheus.Metric, dir, hwmonName string) error {
 	data := make(map[string]map[string]string)
-	err = collectSensorData(dir, data)
+	err := collectSensorData(dir, data)
 	if err != nil {
 		return err
 	}
@@ -201,6 +186,15 @@ func (c *hwMonCollector) updateHwmon(ch chan<- prometheus.Metric, dir string) er
 
 	// Format all sensors.
 	for sensor, sensorData := range data {
+
+		// Filtering for sensors is done on concatenated device name and sensor name
+		// separated by a semicolon. This allows for excluding or including of specific
+		// sensors on specific devices. For example, to exclude the sensor "temp3" on
+		// the device "platform_coretemp_0", use "platform_coretemp_0;temp3"
+		if c.sensorFilter.ignored(hwmonName + ";" + sensor) {
+			c.logger.Debug("ignoring sensor", "sensor", sensor)
+			continue
+		}
 
 		_, sensorType, _, _ := explodeSensorFilename(sensor)
 
@@ -341,6 +335,15 @@ func (c *hwMonCollector) updateHwmon(ch chan<- prometheus.Metric, dir string) er
 				continue
 			}
 
+			if sensorType == "freq" && element == "input" {
+				if label, ok := sensorData["label"]; ok {
+					sensorLabel := cleanMetricName(label)
+					desc := prometheus.NewDesc(name+"_freq_mhz", "Hardware monitor for GPU frequency in MHz", hwmonLabelDesc, nil)
+					ch <- prometheus.MustNewConstMetric(
+						desc, prometheus.GaugeValue, parsedValue/1000000.0, append(labels[:len(labels)-1], sensorLabel)...)
+				}
+				continue
+			}
 			// fallback, just dump the metric as is
 
 			desc := prometheus.NewDesc(name, "Hardware monitor "+sensorType+" element "+element, hwmonLabelDesc, nil)
@@ -430,23 +433,40 @@ func (c *hwMonCollector) hwmonHumanReadableChipName(dir string) (string, error) 
 
 func (c *hwMonCollector) Update(ch chan<- prometheus.Metric) error {
 	// Step 1: scan /sys/class/hwmon, resolve all symlinks and call
-	//         updatesHwmon for each folder
+	//         updateHwmon for each folder.
 
 	hwmonPathName := filepath.Join(sysFilePath("class"), "hwmon")
 
 	hwmonFiles, err := os.ReadDir(hwmonPathName)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			level.Debug(c.logger).Log("msg", "hwmon collector metrics are not available for this system")
+			c.logger.Debug("hwmon collector metrics are not available for this system")
 			return ErrNoData
 		}
 
 		return err
 	}
 
+	// Pass 1: enumerate hwmon directories and pre-compute the device-derived
+	// chip name. Multiple hwmon nodes can share a single parent device (for
+	// example, asus-nb-wmi exposes one hwmon for fan control and another for
+	// WMI sensors), which makes hwmonName collide and triggers the "metric
+	// collected before with the same name and label values" registry error.
+	type hwmonEntry struct {
+		dir      string
+		baseName string
+		nameFile string
+	}
+
+	entries := make([]hwmonEntry, 0, len(hwmonFiles))
+	chipCounts := make(map[string]int, len(hwmonFiles))
+	nameCounts := make(map[string]int, len(hwmonFiles))
 	for _, hwDir := range hwmonFiles {
 		hwmonXPathName := filepath.Join(hwmonPathName, hwDir.Name())
-		fileInfo, _ := os.Lstat(hwmonXPathName)
+		fileInfo, err := os.Lstat(hwmonXPathName)
+		if err != nil {
+			continue
+		}
 
 		if fileInfo.Mode()&os.ModeSymlink > 0 {
 			fileInfo, err = os.Stat(hwmonXPathName)
@@ -459,10 +479,51 @@ func (c *hwMonCollector) Update(ch chan<- prometheus.Metric) error {
 			continue
 		}
 
-		if lastErr := c.updateHwmon(ch, hwmonXPathName); lastErr != nil {
-			err = lastErr
+		baseName, err := c.hwmonName(hwmonXPathName)
+		if err != nil {
+			c.logger.Debug("failed to derive hwmon chip name", "dir", hwmonXPathName, "err", err)
+			continue
+		}
+
+		nameFile := ""
+		if raw, err := os.ReadFile(filepath.Join(hwmonXPathName, "name")); err == nil {
+			nameFile = strings.TrimSpace(string(raw))
+		}
+
+		entries = append(entries, hwmonEntry{
+			dir:      hwmonXPathName,
+			baseName: baseName,
+			nameFile: nameFile,
+		})
+		chipCounts[baseName]++
+		nameCounts[baseName+"\x00"+nameFile]++
+	}
+
+	// Pass 2: emit metrics. For each entry, resolve a unique chip label
+	// (disambiguating colliding base names with the chip's `name` file
+	// content when distinct, else with the hwmonX basename) and only then
+	// apply the include/exclude filter so user regexes match the label
+	// that ends up in the metrics.
+	var lastErr error
+	for _, e := range entries {
+		chipName := e.baseName
+		if chipCounts[e.baseName] > 1 {
+			suffix := cleanMetricName(e.nameFile)
+			if suffix == "" || nameCounts[e.baseName+"\x00"+e.nameFile] > 1 {
+				suffix = cleanMetricName(filepath.Base(e.dir))
+			}
+			chipName = e.baseName + "_" + suffix
+		}
+
+		if c.deviceFilter.ignored(chipName) {
+			c.logger.Debug("ignoring hwmon chip", "chip", chipName)
+			continue
+		}
+
+		if err := c.updateHwmon(ch, e.dir, chipName); err != nil {
+			lastErr = err
 		}
 	}
 
-	return err
+	return lastErr
 }

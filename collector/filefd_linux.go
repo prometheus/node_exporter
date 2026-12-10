@@ -12,7 +12,6 @@
 // limitations under the License.
 
 //go:build !nofilefd
-// +build !nofilefd
 
 package collector
 
@@ -20,10 +19,10 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strconv"
 
-	"github.com/go-kit/log"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -32,7 +31,7 @@ const (
 )
 
 type fileFDStatCollector struct {
-	logger log.Logger
+	logger *slog.Logger
 }
 
 func init() {
@@ -40,7 +39,7 @@ func init() {
 }
 
 // NewFileFDStatCollector returns a new Collector exposing file-nr stats.
-func NewFileFDStatCollector(logger log.Logger) (Collector, error) {
+func NewFileFDStatCollector(logger *slog.Logger) (Collector, error) {
 	return &fileFDStatCollector{logger}, nil
 }
 
@@ -82,7 +81,7 @@ func parseFileFDStats(filename string) (map[string]string, error) {
 		return nil, fmt.Errorf("unexpected number of file stats in %q", filename)
 	}
 
-	var fileFDStat = map[string]string{}
+	fileFDStat := map[string]string{}
 	// The file-nr proc is only 1 line with 3 values.
 	fileFDStat["allocated"] = string(parts[0])
 	// The second value is skipped as it will always be zero in linux 2.6.

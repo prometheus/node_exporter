@@ -12,8 +12,6 @@
 // limitations under the License.
 
 //go:build (freebsd || dragonfly || openbsd || netbsd || darwin) && cgo
-// +build freebsd dragonfly openbsd netbsd darwin
-// +build cgo
 
 package collector
 
@@ -113,5 +111,4 @@ func (b bsdSysctl) getCLong() (float64, error) {
 		C.sizeof_long,
 		C.sizeof_int,
 	)
-
 }

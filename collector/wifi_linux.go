@@ -12,7 +12,6 @@
 // limitations under the License.
 
 //go:build !nowifi
-// +build !nowifi
 
 package collector
 
@@ -20,37 +19,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 
 	"github.com/alecthomas/kingpin/v2"
-	"github.com/go-kit/log"
-	"github.com/go-kit/log/level"
 	"github.com/mdlayher/wifi"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 type wifiCollector struct {
-	interfaceFrequencyHertz *prometheus.Desc
-	stationInfo             *prometheus.Desc
-
-	stationConnectedSecondsTotal *prometheus.Desc
-	stationInactiveSeconds       *prometheus.Desc
-	stationReceiveBitsPerSecond  *prometheus.Desc
-	stationTransmitBitsPerSecond *prometheus.Desc
-	stationReceiveBytesTotal     *prometheus.Desc
-	stationTransmitBytesTotal    *prometheus.Desc
-	stationSignalDBM             *prometheus.Desc
-	stationTransmitRetriesTotal  *prometheus.Desc
-	stationTransmitFailedTotal   *prometheus.Desc
-	stationBeaconLossTotal       *prometheus.Desc
-
-	logger log.Logger
+	logger *slog.Logger
 }
 
-var (
-	collectorWifi = kingpin.Flag("collector.wifi.fixtures", "test fixtures to use for wifi collector metrics").Default("").String()
-)
+var collectorWifi = kingpin.Flag("collector.wifi.fixtures", "test fixtures to use for wifi collector metrics").Default("").String()
 
 func init() {
 	registerCollector("wifi", defaultDisabled, NewWifiCollector)
@@ -66,100 +48,102 @@ type wifiStater interface {
 	StationInfo(ifi *wifi.Interface) ([]*wifi.StationInfo, error)
 }
 
+const (
+	wifiSubsystem = "wifi"
+)
+
+var (
+	wifiLabels = []string{"device", "mac_address"}
+
+	wifiInterfaceFrequencyHertz = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "interface_frequency_hertz"),
+		"The current frequency a WiFi interface is operating at, in hertz.",
+		[]string{"device"},
+		nil,
+	)
+	wifiStationInfo = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_info"),
+		"Labeled WiFi interface station information as provided by the operating system.",
+		[]string{"device", "bssid", "ssid", "mode"},
+		nil,
+	)
+	wifiStationConnectedSecondsTotal = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_connected_seconds_total"),
+		"The total number of seconds a station has been connected to an access point.",
+		wifiLabels,
+		nil,
+	)
+	wifiStationInactiveSeconds = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_inactive_seconds"),
+		"The number of seconds since any wireless activity has occurred on a station.",
+		wifiLabels,
+		nil,
+	)
+	wifiStationReceiveBitsPerSecond = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_receive_bits_per_second"),
+		"The current WiFi receive bitrate of a station, in bits per second.",
+		wifiLabels,
+		nil,
+	)
+	wifiStationTransmitBitsPerSecond = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_transmit_bits_per_second"),
+		"The current WiFi transmit bitrate of a station, in bits per second.",
+		wifiLabels,
+		nil,
+	)
+	wifiStationReceiveBytesTotal = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_receive_bytes_total"),
+		"The total number of bytes received by a WiFi station.",
+		wifiLabels,
+		nil,
+	)
+	wifiStationTransmitBytesTotal = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_transmit_bytes_total"),
+		"The total number of bytes transmitted by a WiFi station.",
+		wifiLabels,
+		nil,
+	)
+	wifiStationSignalDBM = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_signal_dbm"),
+		"The current WiFi signal strength, in decibel-milliwatts (dBm).",
+		wifiLabels,
+		nil,
+	)
+	wifiStationTransmitRetriesTotal = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_transmit_retries_total"),
+		"The total number of times a station has had to retry while sending a packet.",
+		wifiLabels,
+		nil,
+	)
+	wifiStationTransmitFailedTotal = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_transmit_failed_total"),
+		"The total number of times a station has failed to send a packet.",
+		wifiLabels,
+		nil,
+	)
+	wifiStationBeaconLossTotal = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_beacon_loss_total"),
+		"The total number of times a station has detected a beacon loss.",
+		wifiLabels,
+		nil,
+	)
+	wifiStationTransmittedPacketsTotal = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_transmitted_packets_total"),
+		"The total number of packets transmitted by a station.",
+		wifiLabels,
+		nil,
+	)
+	wifiStationReceivedPacketsTotal = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, wifiSubsystem, "station_received_packets_total"),
+		"The total number of packets received by a station.",
+		wifiLabels,
+		nil,
+	)
+)
+
 // NewWifiCollector returns a new Collector exposing Wifi statistics.
-func NewWifiCollector(logger log.Logger) (Collector, error) {
-	const (
-		subsystem = "wifi"
-	)
-
-	var (
-		labels = []string{"device", "mac_address"}
-	)
-
+func NewWifiCollector(logger *slog.Logger) (Collector, error) {
 	return &wifiCollector{
-		interfaceFrequencyHertz: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "interface_frequency_hertz"),
-			"The current frequency a WiFi interface is operating at, in hertz.",
-			[]string{"device"},
-			nil,
-		),
-
-		stationInfo: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_info"),
-			"Labeled WiFi interface station information as provided by the operating system.",
-			[]string{"device", "bssid", "ssid", "mode"},
-			nil,
-		),
-
-		stationConnectedSecondsTotal: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_connected_seconds_total"),
-			"The total number of seconds a station has been connected to an access point.",
-			labels,
-			nil,
-		),
-
-		stationInactiveSeconds: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_inactive_seconds"),
-			"The number of seconds since any wireless activity has occurred on a station.",
-			labels,
-			nil,
-		),
-
-		stationReceiveBitsPerSecond: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_receive_bits_per_second"),
-			"The current WiFi receive bitrate of a station, in bits per second.",
-			labels,
-			nil,
-		),
-
-		stationTransmitBitsPerSecond: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_transmit_bits_per_second"),
-			"The current WiFi transmit bitrate of a station, in bits per second.",
-			labels,
-			nil,
-		),
-
-		stationReceiveBytesTotal: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_receive_bytes_total"),
-			"The total number of bytes received by a WiFi station.",
-			labels,
-			nil,
-		),
-
-		stationTransmitBytesTotal: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_transmit_bytes_total"),
-			"The total number of bytes transmitted by a WiFi station.",
-			labels,
-			nil,
-		),
-
-		stationSignalDBM: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_signal_dbm"),
-			"The current WiFi signal strength, in decibel-milliwatts (dBm).",
-			labels,
-			nil,
-		),
-
-		stationTransmitRetriesTotal: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_transmit_retries_total"),
-			"The total number of times a station has had to retry while sending a packet.",
-			labels,
-			nil,
-		),
-
-		stationTransmitFailedTotal: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_transmit_failed_total"),
-			"The total number of times a station has failed to send a packet.",
-			labels,
-			nil,
-		),
-
-		stationBeaconLossTotal: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, subsystem, "station_beacon_loss_total"),
-			"The total number of times a station has detected a beacon loss.",
-			labels,
-			nil,
-		),
 		logger: logger,
 	}, nil
 }
@@ -169,11 +153,11 @@ func (c *wifiCollector) Update(ch chan<- prometheus.Metric) error {
 	if err != nil {
 		// Cannot access wifi metrics, report no error.
 		if errors.Is(err, os.ErrNotExist) {
-			level.Debug(c.logger).Log("msg", "wifi collector metrics are not available for this system")
+			c.logger.Debug("wifi collector metrics are not available for this system")
 			return ErrNoData
 		}
 		if errors.Is(err, os.ErrPermission) {
-			level.Debug(c.logger).Log("msg", "wifi collector got permission denied when accessing metrics")
+			c.logger.Debug("wifi collector got permission denied when accessing metrics")
 			return ErrNoData
 		}
 
@@ -192,10 +176,10 @@ func (c *wifiCollector) Update(ch chan<- prometheus.Metric) error {
 			continue
 		}
 
-		level.Debug(c.logger).Log("msg", "probing wifi device with type", "wifi", ifi.Name, "type", ifi.Type)
+		c.logger.Debug("probing wifi device with type", "wifi", ifi.Name, "type", ifi.Type)
 
 		ch <- prometheus.MustNewConstMetric(
-			c.interfaceFrequencyHertz,
+			wifiInterfaceFrequencyHertz,
 			prometheus.GaugeValue,
 			mHzToHz(ifi.Frequency),
 			ifi.Name,
@@ -210,7 +194,7 @@ func (c *wifiCollector) Update(ch chan<- prometheus.Metric) error {
 		case err == nil:
 			c.updateBSSStats(ch, ifi.Name, bss)
 		case errors.Is(err, os.ErrNotExist):
-			level.Debug(c.logger).Log("msg", "BSS information not found for wifi device", "name", ifi.Name)
+			c.logger.Debug("BSS information not found for wifi device", "name", ifi.Name)
 		default:
 			return fmt.Errorf("failed to retrieve BSS for device %s: %v",
 				ifi.Name, err)
@@ -223,7 +207,7 @@ func (c *wifiCollector) Update(ch chan<- prometheus.Metric) error {
 				c.updateStationStats(ch, ifi.Name, station)
 			}
 		case errors.Is(err, os.ErrNotExist):
-			level.Debug(c.logger).Log("msg", "station information not found for wifi device", "name", ifi.Name)
+			c.logger.Debug("station information not found for wifi device", "name", ifi.Name)
 		default:
 			return fmt.Errorf("failed to retrieve station info for device %q: %v",
 				ifi.Name, err)
@@ -236,7 +220,7 @@ func (c *wifiCollector) Update(ch chan<- prometheus.Metric) error {
 func (c *wifiCollector) updateBSSStats(ch chan<- prometheus.Metric, device string, bss *wifi.BSS) {
 	// Synthetic metric which provides wifi station info, such as SSID, BSSID, etc.
 	ch <- prometheus.MustNewConstMetric(
-		c.stationInfo,
+		wifiStationInfo,
 		prometheus.GaugeValue,
 		1,
 		device,
@@ -248,7 +232,7 @@ func (c *wifiCollector) updateBSSStats(ch chan<- prometheus.Metric, device strin
 
 func (c *wifiCollector) updateStationStats(ch chan<- prometheus.Metric, device string, info *wifi.StationInfo) {
 	ch <- prometheus.MustNewConstMetric(
-		c.stationConnectedSecondsTotal,
+		wifiStationConnectedSecondsTotal,
 		prometheus.CounterValue,
 		info.Connected.Seconds(),
 		device,
@@ -256,7 +240,7 @@ func (c *wifiCollector) updateStationStats(ch chan<- prometheus.Metric, device s
 	)
 
 	ch <- prometheus.MustNewConstMetric(
-		c.stationInactiveSeconds,
+		wifiStationInactiveSeconds,
 		prometheus.GaugeValue,
 		info.Inactive.Seconds(),
 		device,
@@ -264,7 +248,7 @@ func (c *wifiCollector) updateStationStats(ch chan<- prometheus.Metric, device s
 	)
 
 	ch <- prometheus.MustNewConstMetric(
-		c.stationReceiveBitsPerSecond,
+		wifiStationReceiveBitsPerSecond,
 		prometheus.GaugeValue,
 		float64(info.ReceiveBitrate),
 		device,
@@ -272,7 +256,7 @@ func (c *wifiCollector) updateStationStats(ch chan<- prometheus.Metric, device s
 	)
 
 	ch <- prometheus.MustNewConstMetric(
-		c.stationTransmitBitsPerSecond,
+		wifiStationTransmitBitsPerSecond,
 		prometheus.GaugeValue,
 		float64(info.TransmitBitrate),
 		device,
@@ -280,7 +264,7 @@ func (c *wifiCollector) updateStationStats(ch chan<- prometheus.Metric, device s
 	)
 
 	ch <- prometheus.MustNewConstMetric(
-		c.stationReceiveBytesTotal,
+		wifiStationReceiveBytesTotal,
 		prometheus.CounterValue,
 		float64(info.ReceivedBytes),
 		device,
@@ -288,7 +272,7 @@ func (c *wifiCollector) updateStationStats(ch chan<- prometheus.Metric, device s
 	)
 
 	ch <- prometheus.MustNewConstMetric(
-		c.stationTransmitBytesTotal,
+		wifiStationTransmitBytesTotal,
 		prometheus.CounterValue,
 		float64(info.TransmittedBytes),
 		device,
@@ -296,7 +280,7 @@ func (c *wifiCollector) updateStationStats(ch chan<- prometheus.Metric, device s
 	)
 
 	ch <- prometheus.MustNewConstMetric(
-		c.stationSignalDBM,
+		wifiStationSignalDBM,
 		prometheus.GaugeValue,
 		float64(info.Signal),
 		device,
@@ -304,7 +288,7 @@ func (c *wifiCollector) updateStationStats(ch chan<- prometheus.Metric, device s
 	)
 
 	ch <- prometheus.MustNewConstMetric(
-		c.stationTransmitRetriesTotal,
+		wifiStationTransmitRetriesTotal,
 		prometheus.CounterValue,
 		float64(info.TransmitRetries),
 		device,
@@ -312,7 +296,7 @@ func (c *wifiCollector) updateStationStats(ch chan<- prometheus.Metric, device s
 	)
 
 	ch <- prometheus.MustNewConstMetric(
-		c.stationTransmitFailedTotal,
+		wifiStationTransmitFailedTotal,
 		prometheus.CounterValue,
 		float64(info.TransmitFailed),
 		device,
@@ -320,9 +304,25 @@ func (c *wifiCollector) updateStationStats(ch chan<- prometheus.Metric, device s
 	)
 
 	ch <- prometheus.MustNewConstMetric(
-		c.stationBeaconLossTotal,
+		wifiStationBeaconLossTotal,
 		prometheus.CounterValue,
 		float64(info.BeaconLoss),
+		device,
+		info.HardwareAddr.String(),
+	)
+
+	ch <- prometheus.MustNewConstMetric(
+		wifiStationTransmittedPacketsTotal,
+		prometheus.CounterValue,
+		float64(info.TransmittedPackets),
+		device,
+		info.HardwareAddr.String(),
+	)
+
+	ch <- prometheus.MustNewConstMetric(
+		wifiStationReceivedPacketsTotal,
+		prometheus.CounterValue,
+		float64(info.ReceivedPackets),
 		device,
 		info.HardwareAddr.String(),
 	)
@@ -364,7 +364,7 @@ type mockWifiStater struct {
 	fixtures string
 }
 
-func (s *mockWifiStater) unmarshalJSONFile(filename string, v interface{}) error {
+func (s *mockWifiStater) unmarshalJSONFile(filename string, v any) error {
 	b, err := os.ReadFile(filepath.Join(s.fixtures, filename))
 	if err != nil {
 		return err

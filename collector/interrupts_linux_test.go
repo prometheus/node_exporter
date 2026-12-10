@@ -11,6 +11,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//go:build !nointerrupts
+
 package collector
 
 import (
@@ -45,7 +47,6 @@ func TestInterrupts(t *testing.T) {
 	if want, got := "i8042", interrupts["12"].devices; want != got {
 		t.Errorf("want interrupts devices %s, got %s", want, got)
 	}
-
 }
 
 // https://github.com/prometheus/node_exporter/issues/2557

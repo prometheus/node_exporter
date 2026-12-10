@@ -12,7 +12,6 @@
 // limitations under the License.
 
 //go:build !notherm
-// +build !notherm
 
 package collector
 
@@ -47,9 +46,9 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"unsafe"
 
-	"github.com/go-kit/log"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -57,17 +56,23 @@ type thermCollector struct {
 	cpuSchedulerLimit typedDesc
 	cpuAvailableCPU   typedDesc
 	cpuSpeedLimit     typedDesc
-	logger            log.Logger
+	temperature       typedDesc
+	logger            *slog.Logger
 }
 
 const thermal = "thermal"
+
+// errNoCPUPowerStatus is returned when the system does not report any CPU power
+// status. Apple Silicon does not implement IOPMCopyCPUPowerStatus, so this is an
+// expected condition on those systems rather than a failure.
+var errNoCPUPowerStatus = errors.New("no CPU power status has been recorded")
 
 func init() {
 	registerCollector(thermal, defaultEnabled, NewThermCollector)
 }
 
 // NewThermCollector returns a new Collector exposing current CPU power levels.
-func NewThermCollector(logger log.Logger) (Collector, error) {
+func NewThermCollector(logger *slog.Logger) (Collector, error) {
 	return &thermCollector{
 		cpuSchedulerLimit: typedDesc{
 			desc: prometheus.NewDesc(
@@ -95,25 +100,42 @@ func NewThermCollector(logger log.Logger) (Collector, error) {
 			),
 			valueType: prometheus.GaugeValue,
 		},
+		temperature: typedDesc{
+			desc: prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, thermal, "temperature_celsius"),
+				"Temperature of the thermal sensor in Celsius.",
+				[]string{"sensor"},
+				nil,
+			),
+			valueType: prometheus.GaugeValue,
+		},
 		logger: logger,
 	}, nil
 }
 
 func (c *thermCollector) Update(ch chan<- prometheus.Metric) error {
 	cpuPowerStatus, err := fetchCPUPowerStatus()
-	if err != nil {
+	switch {
+	case err == nil:
+		if value, ok := cpuPowerStatus[string(C.kIOPMCPUPowerLimitSchedulerTimeKey)]; ok {
+			ch <- c.cpuSchedulerLimit.mustNewConstMetric(float64(value) / 100.0)
+		}
+		if value, ok := cpuPowerStatus[string(C.kIOPMCPUPowerLimitProcessorCountKey)]; ok {
+			ch <- c.cpuAvailableCPU.mustNewConstMetric(float64(value))
+		}
+		if value, ok := cpuPowerStatus[string(C.kIOPMCPUPowerLimitProcessorSpeedKey)]; ok {
+			ch <- c.cpuSpeedLimit.mustNewConstMetric(float64(value) / 100.0)
+		}
+	case errors.Is(err, errNoCPUPowerStatus):
+		// Apple Silicon does not report CPU power status. The temperature
+		// sensors collected below are still available, so this must not abort
+		// the collector.
+		c.logger.Debug("No CPU power status reported by the system, skipping CPU power metrics")
+	default:
 		return err
 	}
-	if value, ok := cpuPowerStatus[(string(C.kIOPMCPUPowerLimitSchedulerTimeKey))]; ok {
-		ch <- c.cpuSchedulerLimit.mustNewConstMetric(float64(value) / 100.0)
-	}
-	if value, ok := cpuPowerStatus[(string(C.kIOPMCPUPowerLimitProcessorCountKey))]; ok {
-		ch <- c.cpuAvailableCPU.mustNewConstMetric(float64(value))
-	}
-	if value, ok := cpuPowerStatus[(string(C.kIOPMCPUPowerLimitProcessorSpeedKey))]; ok {
-		ch <- c.cpuSpeedLimit.mustNewConstMetric(float64(value) / 100.0)
-	}
-	return nil
+
+	return c.updateTemperatures(ch)
 }
 
 func fetchCPUPowerStatus() (map[string]int, error) {
@@ -125,7 +147,7 @@ func fetchCPUPowerStatus() (map[string]int, error) {
 	}()
 
 	if C.kIOReturnNotFound == cfDictRef.ret {
-		return nil, errors.New("no CPU power status has been recorded")
+		return nil, errNoCPUPowerStatus
 	}
 
 	if C.kIOReturnSuccess != cfDictRef.ret {
@@ -176,7 +198,7 @@ func mappingCFStringToString(s C.CFStringRef) string {
 	buf := make([]byte, maxBufLen)
 	var usedBufLen C.CFIndex
 	_ = C.CFStringGetBytes(s, C.CFRange{0, length}, C.kCFStringEncodingUTF8, C.UInt8(0), C.false, (*C.UInt8)(&buf[0]), maxBufLen, &usedBufLen)
-	return string(buf[:usedBufLen])
+	return SafeBytesToString(buf[:usedBufLen])
 }
 
 func mappingCFNumberLongToInt(n C.CFNumberRef) int {

@@ -1,9 +1,200 @@
 ## master / unreleased
 
-* [CHANGE]
-* [FEATURE]
-* [ENHANCEMENT]
-* [BUGFIX]
+## 1.13.1 / 2026-11-19
+
+* [BUGFIX] btrfs: Fix device_unused_bytes wrapping around during shrink #3827
+* [BUGFIX] textfile: fix panic on a metric without HELP after inconsistent help texts #3866
+
+## 1.13.0 / 2026-11-18
+
+NOTE:
+
+The behavior of `node_cpu_frequency_hertz` has changed. There are two different sources
+of data for this metric. One from the `cpu` collector, one from the `cpufreq` collector.
+Due to historical feature migrations the `cpufreq` collector shares the same subsystem
+as the `cpu` collector. This caused conflicting data behavior. An attempt to fix this
+was introduced in #3318. This behavior has been reverted to the previous behavior in #3795.
+
+A new flag (`--collector.cpufreq.enable-cpufreq-prefix`) has been introduced that gives
+the `cpufreq` a dedicated metric name subsystem (`node_cpufreq_...`). This will likely
+be the default in v2.
+
+* [CHANGE] netstat: Use procfs parsers for netstat, snmp and snmp6 #3796
+* [CHANGE] edac: Fix no data results #3863
+* [CHANGE] nvme: Deprecate metric nvme_namespace_capacity_bytes #3899
+* [FEATURE] Add tainted collector for /proc/sys/kernel/tainted #3745
+* [FEATURE] Add resctrl collector #3797
+* [ENHANCEMENT] netstat: Add new FreeBSD metrics #3334
+* [ENHANCEMENT] Add `chip` label to DRM metrics #3572
+* [ENHANCEMENT] diskstats: add device-mapper backing device info metric #3676
+* [ENHANCEMENT] textfile: support UTF-8 metric and label names #3729
+* [ENHANCEMENT] ksmd: add general_profit metric #3778 #3894
+* [BUGFIX] edac: Fix printf-style formatting in slog call #3759
+* [BUGFIX] fibre_channel: fix crash when attempting to dereference invalid counters #3573
+* [BUGFIX] thermal: Fix collecting Darwin temperatures without CPU power status #3767
+* [BUGFIX] fibrechannel: Fix for ppc64le #3769
+* [BUGFIX] cpu: Revert dup cpu frequency, add node_cpufreq flag #3795
+* [BUGFIX] infiniband: skip sysfs reads for excluded devices #3824
+* [BUGFIX] bcache: Fix btree_read_average_duration_seconds unit #3828
+
+## 1.12.1 / 2026-07-14
+
+* [BUGFIX] perf: Fix perf profiler flag handling #3731
+* [BUGFIX] edac: Fix optional csrow ue_count collection #3734
+
+## 1.12.0 / 2026-07-10
+
+* [FEATURE] mountstats: Add NFS mountpoint info metric #3554
+* [FEATURE] nvmesubsystem: Add new collector #3579
+* [FEATURE] dmmultipath: Add new collector #3581
+* [FEATURE] infiniband: Add device filtering option #3694
+* [ENHANCEMENT] hwmon: disambiguate colliding chip labels #3646
+* [ENHANCEMENT] cpufreq: Add support for cpuinfo_avg_freq #3712
+* [ENHANCEMENT] filesystem: Support ext4 super block emergency_ro flag #3717
+* [ENHANCEMENT] edac: Add per-channel error metrics with DIMM labels #3720
+* [BUGFIX] diskstats: Only enforce mutual exclusivity for non-empty values #3617
+* [BUGFIX] thermal_zone: Handle EINVAL errors gracefully #3657
+* [BUGFIX] filesystem: Add comma separator in mount options #3659
+* [BUGFIX] diskstats: Fix rotational queue stats scrape regression #3686
+* [BUGFIX] filesystem: Prevent panic on mount points with non-UTF-8 names #3687
+
+## 1.11.1 / 2026-04-07
+
+* [BUGFIX] Fix kernel_hung for no data #3613
+
+## 1.11.0 / 2026-04-04
+
+* [CHANGE] Adds distroless container image. #3592
+* [FEATURE] infiniband: Add `hw_counters` metrics #2827
+* [FEATURE] kernel_hung: Add collector for kernel hung tasks #3470
+* [FEATURE] mixin: Add "All" option to cluster variable in dashboards #3509
+* [FEATURE] netlink: Add node_network_altnames_info metric #3541
+* [FEATURE] thermal: Add support for CPU temperature metrics on Apple Silicon #3547
+* [FEATURE] bcachefs: Add new collector for bcachefs #3523
+* [ENHANCEMENT] mixin: Make devices in network graphs configurable #3525
+* [ENHANCEMENT] nvme: Add namespace parameters #3360
+* [BUGFIX] netdev: Respect deviceFilter for `node_network_address_info` metric #3340
+* [BUGFIX] mountstats: Fix multiple transports statistics labeling #3358
+* [BUGFIX] diskstats: Fix panic when using device-include flag only #3603
+
+## 1.10.2 / 2025-10-25
+
+* [BUGFIX] meminfo: Fix typo in Zswap metric name #3455
+
+## 1.10.1 / 2025-10-25
+
+* [BUGFIX] filesystem: Fix mount points being collected multiple times #3376
+* [BUGFIX] filesystem: Refactor mountinfo parsing #3452
+* [BUGFIX] meminfo: Add Zswap/Zswapped metrics #3453
+
+## 1.10.0 / 2025-10-24
+
+* [CHANGE] mdadm: Use sysfs for RAID metrics #3031
+* [CHANGE] filesystem: Add erofs in default excluded fs #3313
+* [CHANGE] tcpstat: Use std lib binary.NativeEndian #3386
+* [FEATURE] pcidevice: Add new collector for PCIe devices #3339
+* [FEATURE] AIX: Add more metrics #3338
+* [FEATURE] systemd: Add Virtualization metrics #3254
+* [FEATURE] swaps: Add new collector #3428
+* [ENHANCEMENT] wifi: Add packet received and transmitted metrics #3382
+* [ENHANCEMENT] filesystem: Take super options into account for read-only #3387
+* [ENHANCEMENT] pcidevice: Add additional metrics #3425
+* [ENHANCEMENT] perf: Add `tlb_data` metrics #3436
+* [BUGFIX] interrupts: Fix OpenBSD interrupt device parsing #3288
+* [BUGFIX] diskstats: Simplify condition #3290
+* [BUGFIX] thermal: Sanitize darwin thermal strings #3294
+* [BUGFIX] filesystem: Fix Darwin collector cgo memory leak #3315
+* [BUGFIX] cpufreq: Fix: collector enable #3318
+* [BUGFIX] ethtool: Fix returning 0 for sanitized metrics #3335
+* [BUGFIX] netdev: Fix Darwin netdev i/o bytes metric #3336
+* [BUGFIX] systemd: Fix logging race #3364
+* [BUGFIX] filesystem: Fix duplicate Darwin CGO import #3391
+
+## 1.9.1 / 2025-04-01
+
+* [BUGFIX] pressure: Fix missing IRQ on older kernels #3263
+* [BUGFIX] Fix Darwin memory leak #3277
+
+## 1.9.0 / 2025-02-17
+
+* [CHANGE] meminfo: Convert linux implementation to use procfs lib #3049
+* [CHANGE] Update logging to use Go log/slog #3097
+* [FEATURE] filesystem: Add `node_filesystem_mount_info` metric #2970
+* [FEATURE] btrfs: Add metrics for commit statistics #3010
+* [FEATURE] interrupts: Add collector include/exclude filtering #3028
+* [FEATURE] interrupts: Add "exclude zeros" filtering #3028
+* [FEATURE] slabinfo: Add filters for slab name. #3041
+* [FEATURE] pressure: add IRQ PSI metrics #3048
+* [FEATURE] hwmon: Add include and exclude filter for sensors #3072
+* [FEATURE] filesystem: Add NetBSD support #3082
+* [FEATURE] netdev: Add ifAlias label #3087
+* [FEATURE] hwmon: Add Support for GPU Clock Frequencies #3093
+* [FEATURE] Add `exclude[]` URL parameter #3116
+* [FEATURE] Add AIX support #3136
+* [FEATURE] filesystem: Add fs-types/mount-points include flags #3171
+* [FEATURE] netstat: Add collector for tcp packet counters for FreeBSD. #3177
+* [ENHANCEMENT] ethtool: Add logging for filtering flags #2979
+* [ENHANCEMENT] netstat: Add TCPRcvQDrop to default metrics #3021
+* [ENHANCEMENT] diskstats: Add block device rotational #3022
+* [ENHANCEMENT] cpu: Support CPU online status #3032
+* [ENHANCEMENT] arp: optimize interface name resolution #3133
+* [ENHANCEMENT] textfile: Allow specifiying multiple directory globs #3135
+* [ENHANCEMENT] filesystem: Add reporting of purgeable space on MacOS #3206
+* [ENHANCEMENT] ethtool: Skip full scan of NetClass directories #3239
+* [BUGFIX] zfs: Prevent `procfs` integer underflow #2961
+* [BUGFIX] pressure: Fix collection on systems that do not expose a full CPU stat #3054
+* [BUGFIX] cpu: Fix FreeBSD 32-bit host support and plug memory leak #3083
+* [BUGFIX] hwmon: Add safety check to hwmon read #3134
+* [BUGFIX] zfs: Allow space in dataset name #3186
+
+## 1.8.1 / 2024-05-16
+
+* [BUGFIX] Fix CPU seconds on Solaris #2963
+* [BUGFIX] Sign Darwin/MacOS binaries #3008
+* [BUGFIX] Fix pressure collector nil reference #3016
+
+## 1.8.0 / 2024-04-24
+
+* [CHANGE] exec_bsd: Fix labels for `vm.stats.sys.v_syscall` sysctl #2895
+* [CHANGE] diskstats: Ignore zram devices on linux systems #2898
+* [CHANGE] textfile: Avoid inconsistent help-texts  #2962
+* [CHANGE] os: Removed caching of modtime/filename of os-release file #2987
+* [FEATURE] xfrm: Add new collector #2866
+* [FEATURE] watchdog: Add new collector #2880
+* [ENHANCEMENT] cpu_vulnerabilities: Add mitigation information label #2806
+* [ENHANCEMENT] nfsd: Handle new `wdeleg_getattr` attribute #2810
+* [ENHANCEMENT] netstat: Add TCPOFOQueue to default netstat metrics #2867
+* [ENHANCEMENT] filesystem: surface device errors #2923
+* [ENHANCEMENT] os: Add support end parsing #2982
+* [ENHANCEMENT] zfs: Log mib when sysctl read fails on FreeBSD #2975
+* [ENHANCEMENT] fibre_channel: update procfs to take into account optional attributes #2933
+* [BUGFIX] cpu: Fix debug log in cpu collector #2857
+* [BUGFIX] hwmon: Fix hwmon nil ptr #2873
+* [BUGFIX] hwmon: Fix hwmon error capture #2915
+* [BUGFIX] zfs: Revert "Add ZFS freebsd per dataset stats #2925
+* [BUGFIX] ethtool: Sanitize ethtool metric name keys #2940
+* [BUGFIX] fix: data race of NetClassCollector metrics initialization #2995
+
+## 1.7.0 / 2023-11-11
+
+* [FEATURE] Add ZFS freebsd per dataset stats #2753
+* [FEATURE] Add cpu vulnerabilities reporting from sysfs #2721
+* [ENHANCEMENT] Parallelize stat calls in Linux filesystem collector #1772
+* [ENHANCEMENT] Add missing linkspeeds to ethtool collector 2711
+* [ENHANCEMENT] Add CPU MHz as the value for `node_cpu_info` metric #2778
+* [ENHANCEMENT] Improve qdisc collector performance #2779
+* [ENHANCEMENT] Add include and exclude filter for hwmon collector #2699
+* [ENHANCEMENT] Optionally fetch ARP stats via rtnetlink instead of procfs #2777
+* [BUFFIX] Fix ZFS arcstats on FreeBSD 14.0+ 2754
+* [BUGFIX] Fallback to 32-bit stats in netdev #2757
+* [BUGFIX] Close btrfs.FS handle after use #2780
+* [BUGFIX] Move RO status before error return #2807
+* [BUFFIX] Fix `promhttp_metric_handler_errors_total` being always active #2808
+* [BUGFIX] Fix nfsd v4 index miss #2824
+
+## 1.6.1 / 2023-06-17
+
+Rebuild with latest Go compiler bugfix release.
 
 ## 1.6.0 / 2023-05-27
 
@@ -29,8 +220,8 @@
 * [ENHANCEMENT] Use `SCSI_IDENT_SERIAL` as serial in diskstats #2612
 * [ENHANCEMENT] Read missing from netlink netclass attributes from sysfs #2669
 * [BUGFIX] perf: fixes for automatically detecting the correct tracefs mountpoints #2553
-* [BUGFIX] Fix `thermal_zone` collector noise @2554
-* [BUGFIX] Fix a problem fetching the user wire count on FreeBSD 2584
+* [BUGFIX] Fix `thermal_zone` collector noise #2554
+* [BUGFIX] Fix a problem fetching the user wire count on FreeBSD #2584
 * [BUGFIX] interrupts: Fix fields on linux aarch64 #2631
 * [BUGFIX] Remove metrics of offline CPUs in CPU collector #2605
 * [BUGFIX] Fix OpenBSD filesystem collector string parsing #2637

@@ -11,6 +11,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//go:build !nologind
+
 package collector
 
 import (
@@ -80,7 +82,6 @@ func TestLogindCollectorKnownStringOrOther(t *testing.T) {
 	if actual != expected {
 		t.Errorf("knownStringOrOther failed: got %q, expected %q.", actual, expected)
 	}
-
 }
 
 func TestLogindCollectorCollectMetrics(t *testing.T) {

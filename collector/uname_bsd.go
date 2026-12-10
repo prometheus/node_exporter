@@ -11,9 +11,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build (darwin || freebsd || openbsd || netbsd) && !nouname
-// +build darwin freebsd openbsd netbsd
-// +build !nouname
+//go:build (darwin || freebsd || openbsd || netbsd || aix) && !nouname
 
 package collector
 
@@ -45,7 +43,7 @@ func getUname() (uname, error) {
 
 // parseHostNameAndDomainName for FreeBSD,OpenBSD,Darwin.
 // Attempts to emulate what happens in the Linux uname calls since these OS doesn't have a Domainname.
-func parseHostNameAndDomainName(utsname unix.Utsname) (hostname string, domainname string) {
+func parseHostNameAndDomainName(utsname unix.Utsname) (hostname, domainname string) {
 	nodename := unix.ByteSliceToString(utsname.Nodename[:])
 	split := strings.SplitN(nodename, ".", 2)
 

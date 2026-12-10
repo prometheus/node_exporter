@@ -12,16 +12,14 @@
 // limitations under the License.
 
 //go:build !nobuddyinfo && !netbsd
-// +build !nobuddyinfo,!netbsd
 
 package collector
 
 import (
 	"fmt"
+	"log/slog"
 	"strconv"
 
-	"github.com/go-kit/log"
-	"github.com/go-kit/log/level"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/procfs"
 )
@@ -32,26 +30,26 @@ const (
 
 type buddyinfoCollector struct {
 	fs     procfs.FS
-	desc   *prometheus.Desc
-	logger log.Logger
+	logger *slog.Logger
 }
 
 func init() {
 	registerCollector("buddyinfo", defaultDisabled, NewBuddyinfoCollector)
 }
 
+var buddyinfoBlocks = prometheus.NewDesc(
+	prometheus.BuildFQName(namespace, buddyInfoSubsystem, "blocks"),
+	"Count of free blocks according to size.",
+	[]string{"node", "zone", "size"}, nil,
+)
+
 // NewBuddyinfoCollector returns a new Collector exposing buddyinfo stats.
-func NewBuddyinfoCollector(logger log.Logger) (Collector, error) {
-	desc := prometheus.NewDesc(
-		prometheus.BuildFQName(namespace, buddyInfoSubsystem, "blocks"),
-		"Count of free blocks according to size.",
-		[]string{"node", "zone", "size"}, nil,
-	)
+func NewBuddyinfoCollector(logger *slog.Logger) (Collector, error) {
 	fs, err := procfs.NewFS(*procPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open procfs: %w", err)
 	}
-	return &buddyinfoCollector{fs, desc, logger}, nil
+	return &buddyinfoCollector{fs, logger}, nil
 }
 
 // Update calls (*buddyinfoCollector).getBuddyInfo to get the platform specific
@@ -62,11 +60,11 @@ func (c *buddyinfoCollector) Update(ch chan<- prometheus.Metric) error {
 		return fmt.Errorf("couldn't get buddyinfo: %w", err)
 	}
 
-	level.Debug(c.logger).Log("msg", "Set node_buddy", "buddyInfo", buddyInfo)
+	c.logger.Debug("Set node_buddy", "buddyInfo", buddyInfo)
 	for _, entry := range buddyInfo {
 		for size, value := range entry.Sizes {
 			ch <- prometheus.MustNewConstMetric(
-				c.desc,
+				buddyinfoBlocks,
 				prometheus.GaugeValue, value,
 				entry.Node, entry.Zone, strconv.Itoa(size),
 			)
