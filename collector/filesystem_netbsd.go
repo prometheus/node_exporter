@@ -81,12 +81,12 @@ func (c *filesystemCollector) GetStats() (stats []filesystemStats, err error) {
 	for {
 		r1, _, errno := syscall.Syscall(syscall.SYS_GETVFSSTAT, uintptr(0), 0, unix.ST_NOWAIT)
 		if errno != 0 {
-			return nil, fmt.Errorf("getvfsstat: %s", string(errno))
+			return nil, fmt.Errorf("getvfsstat: %w", errno)
 		}
 		mnt = make([]statvfs90, r1, r1)
 		r2, _, errno := syscall.Syscall(syscall.SYS_GETVFSSTAT, uintptr(unsafe.Pointer(&mnt[0])), unsafe.Sizeof(mnt[0])*r1, unix.ST_NOWAIT /* ST_NOWAIT */)
 		if errno != 0 {
-			return nil, fmt.Errorf("getvfsstat: %s", string(errno))
+			return nil, fmt.Errorf("getvfsstat: %w", errno)
 		}
 		if r1 == r2 {
 			break
@@ -97,14 +97,14 @@ func (c *filesystemCollector) GetStats() (stats []filesystemStats, err error) {
 	for _, v := range mnt {
 		mountpoint := unix.ByteSliceToString(v.F_mntonname[:])
 		if c.mountPointFilter.ignored(mountpoint) {
-			c.logger.Debug("msg", "Ignoring mount point", "mountpoint", mountpoint)
+			c.logger.Debug("Ignoring mount point", "mountpoint", mountpoint)
 			continue
 		}
 
 		device := unix.ByteSliceToString(v.F_mntfromname[:])
 		fstype := unix.ByteSliceToString(v.F_fstypename[:])
 		if c.fsTypeFilter.ignored(fstype) {
-			c.logger.Debug("msg", "Ignoring fs type", "type", fstype)
+			c.logger.Debug("Ignoring fs type", "type", fstype)
 			continue
 		}
 
