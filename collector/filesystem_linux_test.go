@@ -206,6 +206,56 @@ func TestMountsFallback(t *testing.T) {
 	}
 }
 
+// TestGetStatsStuckMountRace marks every other fixture mount as stuck, so
+// GetStats reports stuck mounts while workers are still sending results.
+// Run with -race.
+func TestGetStatsStuckMountRace(t *testing.T) {
+	if _, err := kingpin.CommandLine.Parse([]string{
+		"--path.procfs", "./fixtures/proc",
+		"--path.rootfs", t.TempDir(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	mps, err := mountPointDetails(logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stuckMountsMtx.Lock()
+	for i, m := range mps {
+		if i%2 == 1 {
+			stuckMounts[m.mountPoint] = struct{}{}
+		}
+	}
+	stuckMountsMtx.Unlock()
+	t.Cleanup(func() {
+		stuckMountsMtx.Lock()
+		for _, m := range mps {
+			delete(stuckMounts, m.mountPoint)
+		}
+		stuckMountsMtx.Unlock()
+	})
+
+	c := &filesystemCollector{
+		mountPointFilter: newDeviceFilter("", ""),
+		fsTypeFilter:     newDeviceFilter("", ""),
+		logger:           logger,
+	}
+	short := 0
+	for range 1000 {
+		stats, err := c.GetStats()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(stats) != len(mps) {
+			short++
+		}
+	}
+	if short > 0 {
+		t.Fatalf("%d of 1000 GetStats calls lost entries (want %d each)", short, len(mps))
+	}
+}
+
 func TestMountOptionsString(t *testing.T) {
 	tests := []struct {
 		name      string
