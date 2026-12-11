@@ -81,6 +81,55 @@ func Test_parseFilesystemLabelsSanitizesInvalidUTF8(t *testing.T) {
 	}
 }
 
+func Test_parseFilesystemLabelsShadowedMounts(t *testing.T) {
+	// A read-only bind mount of /nix/store onto itself hides the read-write
+	// mount below it. Both use the same device and filesystem type.
+	in := []*procfs.MountInfo{
+		{
+			MajorMinorVer: "8:3",
+			Source:        "/dev/sda3",
+			MountPoint:    "/nix/store",
+			FSType:        "bcachefs",
+			Options:       map[string]string{"rw": ""},
+			SuperOptions:  map[string]string{"rw": ""},
+		},
+		{
+			MajorMinorVer: "8:1",
+			Source:        "/dev/sda1",
+			MountPoint:    "/boot",
+			FSType:        "vfat",
+			Options:       map[string]string{"rw": ""},
+			SuperOptions:  map[string]string{"rw": ""},
+		},
+		{
+			MajorMinorVer: "8:3",
+			Source:        "/dev/sda3",
+			MountPoint:    "/nix/store",
+			FSType:        "bcachefs",
+			Options:       map[string]string{"ro": "", "nosuid": "", "nodev": ""},
+			SuperOptions:  map[string]string{"rw": ""},
+		},
+	}
+
+	got, err := parseFilesystemLabels(in)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var mountPoints []string
+	for _, fs := range got {
+		mountPoints = append(mountPoints, fs.mountPoint)
+	}
+	if want := []string{"/boot", "/nix/store"}; strings.Join(mountPoints, " ") != strings.Join(want, " ") {
+		t.Fatalf("expected mount points %v, got %v", want, mountPoints)
+	}
+
+	// The mount that is visible at /nix/store is the last one.
+	if !isFilesystemReadOnly(got[1]) {
+		t.Errorf("expected /nix/store to be read-only, got mount options %q", got[1].mountOptions)
+	}
+}
+
 func Test_isFilesystemReadOnly(t *testing.T) {
 	tests := map[string]struct {
 		labels   filesystemLabels
