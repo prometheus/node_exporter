@@ -64,6 +64,18 @@ func (c *meminfoCollector) getMemInfo() (map[string]float64, error) {
 	}
 	swap := (*C.xsw_usage_t)(unsafe.Pointer(&swapraw[0]))
 
+	// The percentage of memory the kernel considers available (0-100)
+	memorystatusLevel, err := unix.SysctlUint32("kern.memorystatus_level")
+	if err != nil {
+		return nil, fmt.Errorf("sysctl(kern.memorystatus_level) failed: %w", err)
+	}
+
+	// The system-wide memory pressure level: 1 (normal), 2 (warning) or 4 (critical)
+	vmPressureLevel, err := unix.SysctlUint32("kern.memorystatus_vm_pressure_level")
+	if err != nil {
+		return nil, fmt.Errorf("sysctl(kern.memorystatus_vm_pressure_level) failed: %w", err)
+	}
+
 	// Syscall removes terminating NUL which we need to cast to uint64
 	total := binary.LittleEndian.Uint64([]byte(totalb + "\x00"))
 
@@ -72,17 +84,19 @@ func (c *meminfoCollector) getMemInfo() (map[string]float64, error) {
 
 	ps := float64(pageSize)
 	return map[string]float64{
-		"active_bytes":            ps * float64(vmstat.active_count),
-		"compressed_bytes":        ps * float64(vmstat.compressor_page_count),
-		"inactive_bytes":          ps * float64(vmstat.inactive_count),
-		"wired_bytes":             ps * float64(vmstat.wire_count),
-		"free_bytes":              ps * float64(vmstat.free_count),
-		"swapped_in_bytes_total":  ps * float64(vmstat.pageins),
-		"swapped_out_bytes_total": ps * float64(vmstat.pageouts),
-		"internal_bytes":          ps * float64(vmstat.internal_page_count),
-		"purgeable_bytes":         ps * float64(vmstat.purgeable_count),
-		"total_bytes":             float64(total),
-		"swap_used_bytes":         float64(swap.xsu_used),
-		"swap_total_bytes":        float64(swap.xsu_total),
+		"active_bytes":                   ps * float64(vmstat.active_count),
+		"compressed_bytes":               ps * float64(vmstat.compressor_page_count),
+		"inactive_bytes":                 ps * float64(vmstat.inactive_count),
+		"wired_bytes":                    ps * float64(vmstat.wire_count),
+		"free_bytes":                     ps * float64(vmstat.free_count),
+		"swapped_in_bytes_total":         ps * float64(vmstat.pageins),
+		"swapped_out_bytes_total":        ps * float64(vmstat.pageouts),
+		"internal_bytes":                 ps * float64(vmstat.internal_page_count),
+		"purgeable_bytes":                ps * float64(vmstat.purgeable_count),
+		"total_bytes":                    float64(total),
+		"swap_used_bytes":                float64(swap.xsu_used),
+		"swap_total_bytes":               float64(swap.xsu_total),
+		"memorystatus_level":             float64(memorystatusLevel),
+		"memorystatus_vm_pressure_level": float64(vmPressureLevel),
 	}, nil
 }
