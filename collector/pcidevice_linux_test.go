@@ -102,36 +102,8 @@ func TestPCICollectorClassInclude(t *testing.T) {
 		{"0000:05:00.0", "0x060400", "0x1022", "0x1634"},
 		{"0000:06:00.0", "0x060403", "0x1022", "0x1634"},
 	}
-	path := t.TempDir()
-	links := filepath.Join(path, "bus/pci/devices")
-	if err := os.MkdirAll(links, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, device := range devices {
-		dir := filepath.Join(path, "devices/pci0000:00", device.address)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(filepath.Join("../../../devices/pci0000:00", device.address), filepath.Join(links, device.address)); err != nil {
-			t.Fatal(err)
-		}
-		for name, value := range map[string]string{
-			"class": device.class, "vendor": device.vendor, "device": device.device,
-			"subsystem_vendor": device.vendor, "subsystem_device": device.device, "revision": "0x01",
-			"max_link_speed": "16.0 GT/s PCIe", "current_link_speed": "8.0 GT/s PCIe",
-			"max_link_width": "16", "current_link_width": "8", "numa_node": "0",
-			"power_state": "D0", "d3cold_allowed": "1", "sriov_drivers_autoprobe": "1",
-			"sriov_numvfs": "2", "sriov_totalvfs": "4", "sriov_vf_total_msix": "8",
-		} {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(value+"\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	idsFile := filepath.Join(path, "pci.ids")
-	if err := os.WriteFile(idsFile, []byte("10de  NVIDIA\n\t2231  RTX A5000\nC 03  Display controller\n\t02  3D controller\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	path := "fixtures/pcidevice-class/sys"
+	idsFile := "fixtures/pcidevice-class/pci.ids"
 
 	for _, names := range []bool{false, true} {
 		for _, missingIDs := range []bool{false, true} {
