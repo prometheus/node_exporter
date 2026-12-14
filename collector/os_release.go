@@ -143,39 +143,43 @@ func (c *osReleaseCollector) UpdateStruct(path string) error {
 	}
 	defer releaseFile.Close()
 
+	var osInfo *osRelease
+	// SystemVersion.plist is xml file with MacOs version info
+	if strings.Contains(releaseFile.Name(), "SystemVersion.plist") {
+		osInfo, err = getMacosProductVersion(releaseFile.Name())
+		if err != nil {
+			return err
+		}
+	} else {
+		osInfo, err = parseOSRelease(releaseFile)
+		if err != nil {
+			return err
+		}
+	}
+
+	var version float64
+	majorMinor := versionRegex.FindString(osInfo.VersionID)
+	if majorMinor != "" {
+		version, err = strconv.ParseFloat(majorMinor, 64)
+		if err != nil {
+			return err
+		}
+	}
+
+	var supportEnd time.Time
+	if osInfo.SupportEnd != "" {
+		supportEnd, err = time.Parse(time.DateOnly, osInfo.SupportEnd)
+		if err != nil {
+			return err
+		}
+	}
+
 	// Acquire a lock to update the osReleaseCollector struct.
 	c.osMutex.Lock()
-	defer c.osMutex.Unlock()
-
-	//  SystemVersion.plist is xml file with MacOs version info
-	if strings.Contains(releaseFile.Name(), "SystemVersion.plist") {
-		c.os, err = getMacosProductVersion(releaseFile.Name())
-		if err != nil {
-			return err
-		}
-	} else {
-		c.os, err = parseOSRelease(releaseFile)
-		if err != nil {
-			return err
-		}
-	}
-
-	majorMinor := versionRegex.FindString(c.os.VersionID)
-	if majorMinor != "" {
-		c.version, err = strconv.ParseFloat(majorMinor, 64)
-		if err != nil {
-			return err
-		}
-	} else {
-		c.version = 0
-	}
-
-	if c.os.SupportEnd != "" {
-		c.supportEnd, err = time.Parse(time.DateOnly, c.os.SupportEnd)
-		if err != nil {
-			return err
-		}
-	}
+	c.os = osInfo
+	c.version = version
+	c.supportEnd = supportEnd
+	c.osMutex.Unlock()
 
 	return nil
 }
@@ -196,16 +200,22 @@ func (c *osReleaseCollector) Update(ch chan<- prometheus.Metric) error {
 		return err
 	}
 
+	c.osMutex.RLock()
+	osInfo := c.os
+	version := c.version
+	supportEnd := c.supportEnd
+	c.osMutex.RUnlock()
+
 	ch <- prometheus.MustNewConstMetric(osInfoDesc, prometheus.GaugeValue, 1.0,
-		c.os.BuildID, c.os.ID, c.os.IDLike, c.os.ImageID, c.os.ImageVersion, c.os.Name, c.os.PrettyName,
-		c.os.Variant, c.os.VariantID, c.os.Version, c.os.VersionCodename, c.os.VersionID)
-	if c.version > 0 {
-		ch <- prometheus.MustNewConstMetric(osVersionDesc, prometheus.GaugeValue, c.version,
-			c.os.ID, c.os.IDLike, c.os.Name)
+		osInfo.BuildID, osInfo.ID, osInfo.IDLike, osInfo.ImageID, osInfo.ImageVersion, osInfo.Name, osInfo.PrettyName,
+		osInfo.Variant, osInfo.VariantID, osInfo.Version, osInfo.VersionCodename, osInfo.VersionID)
+	if version > 0 {
+		ch <- prometheus.MustNewConstMetric(osVersionDesc, prometheus.GaugeValue, version,
+			osInfo.ID, osInfo.IDLike, osInfo.Name)
 	}
 
-	if c.os.SupportEnd != "" {
-		ch <- prometheus.MustNewConstMetric(osSupportEndDesc, prometheus.GaugeValue, float64(c.supportEnd.Unix()))
+	if osInfo.SupportEnd != "" {
+		ch <- prometheus.MustNewConstMetric(osSupportEndDesc, prometheus.GaugeValue, float64(supportEnd.Unix()))
 	}
 
 	return nil
