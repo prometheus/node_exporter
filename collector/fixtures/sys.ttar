@@ -12157,6 +12157,54 @@ Lines: 1
 2
 Mode: 644
 # ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/humidity
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/humidity/class
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/humidity/class/hwmon
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/humidity/class/hwmon/hwmon0
+SymlinkTo: ../../devices/platform/i2c-1/1-0044/hwmon/hwmon0
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/humidity/devices
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/humidity/devices/platform
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/humidity/devices/platform/i2c-1
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/humidity/devices/platform/i2c-1/1-0044
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/humidity/devices/platform/i2c-1/1-0044/hwmon
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/humidity/devices/platform/i2c-1/1-0044/hwmon/hwmon0
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/humidity/devices/platform/i2c-1/1-0044/hwmon/hwmon0/device
+SymlinkTo: ../..
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/humidity/devices/platform/i2c-1/1-0044/hwmon/hwmon0/humidity1_input
+Lines: 1
+45000
+Mode: 644
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/humidity/devices/platform/i2c-1/1-0044/hwmon/hwmon0/humidity1_max
+Lines: 1
+80000
+Mode: 644
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/humidity/devices/platform/i2c-1/1-0044/hwmon/hwmon0/name
+Lines: 1
+sht3x
+Mode: 644
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 Directory: sys/hwmon/same_name_file
 Mode: 755
 # ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
