@@ -45,6 +45,7 @@ enabled_collectors=$(cat << COLLECTORS
   conntrack
   cpu
   cpufreq
+  cpuidle
   cpu_vulnerabilities
   diskstats
   dmi
