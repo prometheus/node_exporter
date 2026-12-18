@@ -19,7 +19,10 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 const debianBullseye string = `PRETTY_NAME="Debian GNU/Linux 11 (bullseye)"
@@ -145,5 +148,75 @@ func TestUpdateStruct(t *testing.T) {
 	}
 	if wantedVersion != c.version {
 		t.Errorf("Expected '%v' but got '%v'", wantedVersion, c.version)
+	}
+}
+
+func TestOSReleaseCollectorConcurrentUpdate(t *testing.T) {
+	origRootfsPath := *rootfsPath
+	*rootfsPath = "fixtures"
+	t.Cleanup(func() { *rootfsPath = origRootfsPath })
+
+	collector, err := NewOSCollector(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		goroutines = 8
+		iterations = 50
+	)
+	var wg sync.WaitGroup
+	errs := make(chan error, goroutines*iterations)
+	for range goroutines {
+		wg.Go(func() {
+			for range iterations {
+				ch := make(chan prometheus.Metric, 3)
+				if err := collector.Update(ch); err != nil {
+					errs <- err
+					return
+				}
+				close(ch)
+				count := 0
+				for range ch {
+					count++
+				}
+				if count != 2 {
+					errs <- os.ErrInvalid
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Fatalf("concurrent Update failed: %v", err)
+	}
+}
+
+func TestUpdateStructPreservesStateOnError(t *testing.T) {
+	collector, err := NewOSCollector(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := collector.(*osReleaseCollector)
+
+	if err := c.UpdateStruct("fixtures" + usrLibOSRelease); err != nil {
+		t.Fatal(err)
+	}
+	wantOS := *c.os
+	wantVersion := c.version
+
+	// fixtures/usr/lib opens as a directory and fails inside envparse.Parse.
+	if err := c.UpdateStruct("fixtures/usr/lib"); err == nil {
+		t.Fatal("expected error when reading directory as os-release")
+	}
+
+	if !reflect.DeepEqual(&wantOS, c.os) {
+		t.Fatalf("expected osRelease to be preserved on error: want %+v, got %+v", &wantOS, c.os)
+	}
+	if wantVersion != c.version {
+		t.Fatalf("expected version to be preserved on error: want %v, got %v", wantVersion, c.version)
 	}
 }
