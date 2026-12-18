@@ -57,6 +57,10 @@ func (c *btrfsCollector) Update(ch chan<- prometheus.Metric) error {
 	if err != nil {
 		return fmt.Errorf("failed to retrieve Btrfs stats from procfs: %w", err)
 	}
+	if len(stats) == 0 {
+		// No Btrfs filesystems: skip reading and parsing the mount table.
+		return nil
+	}
 
 	ioctlStatsMap, err := c.getIoctlStats()
 	if err != nil {
