@@ -83,18 +83,23 @@ func (c *filesystemCollector) GetStats() ([]filesystemStats, error) {
 			}
 
 			stuckMountsMtx.Lock()
-			if _, ok := stuckMounts[labels.mountPoint]; ok {
+			_, stuck := stuckMounts[labels.mountPoint]
+			stuckMountsMtx.Unlock()
+
+			if stuck {
 				labels.deviceError = "mountpoint timeout"
-				stats = append(stats, filesystemStats{
+				c.logger.Debug("Mount point is in an unresponsive state", "mountpoint", labels.mountPoint)
+				// Report the stuck mount through statChan rather than appending to stats here:
+				// stats is owned by the collector loop below, and appending from both goroutines
+				// races and drops whichever entry loses, which silently removes a filesystem
+				// from the scrape.
+				statChan <- filesystemStats{
 					labels:      labels,
 					deviceError: 1,
-				})
-				c.logger.Debug("Mount point is in an unresponsive state", "mountpoint", labels.mountPoint)
-				stuckMountsMtx.Unlock()
+				}
 				continue
 			}
 
-			stuckMountsMtx.Unlock()
 			labelChan <- labels
 		}
 		close(labelChan)
