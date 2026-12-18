@@ -18,6 +18,7 @@ package collector
 import (
 	"io"
 	"log/slog"
+	"math"
 	"slices"
 	"testing"
 
@@ -132,6 +133,44 @@ func TestHwmonDuplicateChipNamesWithSameNameFile(t *testing.T) {
 	}
 	if !slices.Contains(chips, "platform_asus_nb_wmi_hwmon4") {
 		t.Errorf("expected platform_asus_nb_wmi_hwmon4, got %v", uniq(chips))
+	}
+}
+
+// The kernel reports humidity in milli-percent, so 45000 (45 %RH) must be
+// exposed as a ratio of 0.45.
+func TestHwmonHumidityRatio(t *testing.T) {
+	prev := *sysPath
+	t.Cleanup(func() { *sysPath = prev })
+	*sysPath = "fixtures/sys/hwmon/humidity"
+
+	reg := prometheus.NewRegistry()
+	if err := reg.Register(testHwmonCollector{c: newTestHwmonCollector()}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+
+	want := map[string]float64{
+		"node_hwmon_humidity":     0.45,
+		"node_hwmon_humidity_max": 0.8,
+	}
+	for _, fam := range families {
+		expected, ok := want[fam.GetName()]
+		if !ok {
+			continue
+		}
+		delete(want, fam.GetName())
+		if len(fam.Metric) != 1 {
+			t.Fatalf("expected one %s sample, got %d", fam.GetName(), len(fam.Metric))
+		}
+		if got := fam.Metric[0].GetGauge().GetValue(); math.Abs(got-expected) > 1e-9 {
+			t.Errorf("%s = %v, want %v", fam.GetName(), got, expected)
+		}
+	}
+	for name := range want {
+		t.Errorf("metric %s not found", name)
 	}
 }
 

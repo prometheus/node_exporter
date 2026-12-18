@@ -322,9 +322,10 @@ func (c *hwMonCollector) updateHwmon(ch chan<- prometheus.Metric, dir, hwmonName
 			}
 
 			if sensorType == "humidity" {
+				// The kernel reports humidity in milli-percent.
 				desc := prometheus.NewDesc(name, "Hardware monitor for humidity, as a ratio (multiply with 100.0 to get the humidity as a percentage) ("+element+")", hwmonLabelDesc, nil)
 				ch <- prometheus.MustNewConstMetric(
-					desc, prometheus.GaugeValue, parsedValue/1000000.0, labels...)
+					desc, prometheus.GaugeValue, parsedValue/1e5, labels...)
 				continue
 			}
 
