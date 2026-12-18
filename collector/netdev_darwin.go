@@ -101,7 +101,7 @@ func getIfaceData(index int) (*ifMsghdr2, error) {
 		uintptr(unsafe.Pointer(nil)),
 		0,
 	); errno != 0 {
-		return &data, err
+		return &data, errno
 	}
 
 	var ifdata ifData64
