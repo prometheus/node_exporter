@@ -45,8 +45,84 @@ var (
 		"Export telemetry timestamps as *_timestamp_seconds metrics when telemetry values are formatted as value@timestamp.",
 	).Default("false").Bool()
 	pcieSpeedValueExpr = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)`)
+
+	slingshotInfoDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "info"),
+		"Non-numeric Slingshot NIC metadata. Value is always 1.",
+		[]string{
+			"device",
+			"interface",
+			"fru_description",
+			"part_number",
+			"serial_number",
+			"firmware_version",
+			"mac",
+		},
+		nil,
+	)
+	slingshotNIDDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "nid"),
+		"Slingshot network ID (NID).",
+		[]string{"device", "interface"},
+		nil,
+	)
+	slingshotPIDGranuleDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "pid_granule"),
+		"Slingshot PID granule value.",
+		[]string{"device", "interface"},
+		nil,
+	)
+	slingshotLinkMTUDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "link_mtu"),
+		"Slingshot link MTU.",
+		[]string{"device", "interface"},
+		nil,
+	)
+	slingshotPCIeInfoDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "pcie_info"),
+		"Slingshot PCIe metadata. Value is always 1.",
+		[]string{"device", "interface", "slot"},
+		nil,
+	)
+	slingshotPCIeSpeedGTSDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "pcie_speed_gts"),
+		"Slingshot PCIe link speed in GT/s.",
+		[]string{"device", "interface"},
+		nil,
+	)
+	slingshotPCIeWidthDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "pcie_width"),
+		"Slingshot PCIe link width in lanes.",
+		[]string{"device", "interface"},
+		nil,
+	)
+	slingshotLinkInfoDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "link_info"),
+		"Slingshot link metadata. Value is always 1.",
+		[]string{"device", "interface", "state", "link_layer_retry", "loopback", "media"},
+		nil,
+	)
+	slingshotLinkSpeedDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "link_speed"),
+		"Slingshot link speed in bits per second.",
+		[]string{"device", "interface"},
+		nil,
+	)
+	slingshotScrapedMetricsDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "scraped_metrics"),
+		"Number of slingshot metrics exported in the current scrape by source.",
+		[]string{"source", "interface"},
+		nil,
+	)
+	slingshotScrapeErrorsDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "slingshot", "scrape_errors"),
+		"Number of slingshot metric read/parse errors in the current scrape by source.",
+		[]string{"source", "interface"},
+		nil,
+	)
+
 	slingshotTelemetryMetricDescriptionsByName = map[string]string{
-		"atu_cache_evictions":                 "Number of times a translation tag was evicted from NIC translation cache.",
+		"atu_cache_evictions":                  "Number of times a translation tag was evicted from NIC translation cache.",
 		"atu_cache_miss_ee":                    "Number of translation cache misses attributed to Event Engine clients.",
 		"atu_cache_miss_ixe":                   "Number of translation cache misses attributed to Input Transfer Engine clients.",
 		"atu_cache_miss_oxe":                   "Number of translation cache misses attributed to Output Transfer Engine clients.",
@@ -145,28 +221,16 @@ type slingshotMetricFilter struct {
 }
 
 type slingshotCollector struct {
-	logger                          *slog.Logger
-	enableInfo                      bool
-	enableTelemetry                 bool
-	exportTelemetryTS               bool
-	telemetryMetricFilter           slingshotMetricFilter
-	telemetryMetricDescriptions     map[string]string
-	infoDesc                        *prometheus.Desc
-	nidDesc                         *prometheus.Desc
-	pidGranuleDesc                  *prometheus.Desc
-	linkMTUDesc                     *prometheus.Desc
-	pcieInfoDesc                    *prometheus.Desc
-	pcieSpeedGTSDesc                *prometheus.Desc
-	pcieWidthDesc                   *prometheus.Desc
-	linkInfoDesc                    *prometheus.Desc
-	linkSpeedDesc                   *prometheus.Desc
-	scrapedMetricsDesc              *prometheus.Desc
-	scrapeErrorsDesc                *prometheus.Desc
-	telemetryMetricDescByName       map[string]*prometheus.Desc
-	telemetryTimestampDescByName    map[string]*prometheus.Desc
-	uniqueTelemetryNameByRaw        map[string]string
-	rawTelemetryByUniqueMetricName  map[string]string
-	mu                              sync.RWMutex
+	logger                         *slog.Logger
+	enableInfo                     bool
+	enableTelemetry                bool
+	exportTelemetryTS              bool
+	telemetryMetricFilter          slingshotMetricFilter
+	telemetryMetricDescByName      map[string]*prometheus.Desc
+	telemetryTimestampDescByName   map[string]*prometheus.Desc
+	uniqueTelemetryNameByRaw       map[string]string
+	rawTelemetryByUniqueMetricName map[string]string
+	mu                             sync.RWMutex
 }
 
 const (
@@ -203,86 +267,11 @@ func newSlingshotCollector(logger *slog.Logger, enableInfo, enableTelemetry bool
 	}
 
 	return &slingshotCollector{
-		logger:                logger,
-		enableInfo:            enableInfo,
-		enableTelemetry:       enableTelemetry,
-		exportTelemetryTS:     *slingshotExportTimestamps,
-		telemetryMetricFilter: telemetryFilter,
-		telemetryMetricDescriptions: slingshotTelemetryMetricDescriptionsByName,
-		infoDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "info"),
-			"Non-numeric Slingshot NIC metadata. Value is always 1.",
-			[]string{
-				"device",
-				"interface",
-				"fru_description",
-				"part_number",
-				"serial_number",
-				"firmware_version",
-				"mac",
-			},
-			nil,
-		),
-		nidDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "nid"),
-			"Slingshot network ID (NID).",
-			[]string{"device", "interface"},
-			nil,
-		),
-		pidGranuleDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "pid_granule"),
-			"Slingshot PID granule value.",
-			[]string{"device", "interface"},
-			nil,
-		),
-		linkMTUDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "link_mtu"),
-			"Slingshot link MTU.",
-			[]string{"device", "interface"},
-			nil,
-		),
-		pcieInfoDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "pcie_info"),
-			"Slingshot PCIe metadata. Value is always 1.",
-			[]string{"device", "interface", "slot"},
-			nil,
-		),
-		pcieSpeedGTSDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "pcie_speed_gts"),
-			"Slingshot PCIe link speed in GT/s.",
-			[]string{"device", "interface"},
-			nil,
-		),
-		pcieWidthDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "pcie_width"),
-			"Slingshot PCIe link width in lanes.",
-			[]string{"device", "interface"},
-			nil,
-		),
-		linkInfoDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "link_info"),
-			"Slingshot link metadata. Value is always 1.",
-			[]string{"device", "interface", "state", "link_layer_retry", "loopback", "media"},
-			nil,
-		),
-		linkSpeedDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "link_speed"),
-			"Slingshot link speed in bits per second.",
-			[]string{"device", "interface"},
-			nil,
-		),
-		scrapedMetricsDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "scraped_metrics"),
-			"Number of slingshot metrics exported in the current scrape by source.",
-			[]string{"source", "interface"},
-			nil,
-		),
-		scrapeErrorsDesc: prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "slingshot", "scrape_errors"),
-			"Number of slingshot metric read/parse errors in the current scrape by source.",
-			[]string{"source", "interface"},
-			nil,
-		),
+		logger:                         logger,
+		enableInfo:                     enableInfo,
+		enableTelemetry:                enableTelemetry,
+		exportTelemetryTS:              *slingshotExportTimestamps,
+		telemetryMetricFilter:          telemetryFilter,
 		telemetryMetricDescByName:      make(map[string]*prometheus.Desc),
 		telemetryTimestampDescByName:   make(map[string]*prometheus.Desc),
 		uniqueTelemetryNameByRaw:       make(map[string]string),
@@ -362,8 +351,8 @@ func (c *slingshotCollector) Update(ch chan<- prometheus.Metric) error {
 	}
 
 	for _, source := range sources {
-		ch <- prometheus.MustNewConstMetric(c.scrapedMetricsDesc, prometheus.GaugeValue, scraped[source], source, "all")
-		ch <- prometheus.MustNewConstMetric(c.scrapeErrorsDesc, prometheus.GaugeValue, errorsBySource[source], source, "all")
+		ch <- prometheus.MustNewConstMetric(slingshotScrapedMetricsDesc, prometheus.GaugeValue, scraped[source], source, "all")
+		ch <- prometheus.MustNewConstMetric(slingshotScrapeErrorsDesc, prometheus.GaugeValue, errorsBySource[source], source, "all")
 	}
 
 	totalScraped := 0.0
@@ -405,7 +394,7 @@ func (c *slingshotCollector) collectInfoMetrics(ch chan<- prometheus.Metric, dev
 	linkState := readTrimmedFileOrEmpty(filepath.Join(devicePath, "port", "link"))
 
 	ch <- prometheus.MustNewConstMetric(
-		c.infoDesc,
+		slingshotInfoDesc,
 		prometheus.GaugeValue,
 		1,
 		device,
@@ -418,29 +407,29 @@ func (c *slingshotCollector) collectInfoMetrics(ch chan<- prometheus.Metric, dev
 	)
 
 	if pcieSlot != "" {
-		ch <- prometheus.MustNewConstMetric(c.pcieInfoDesc, prometheus.GaugeValue, 1, device, iface, pcieSlot)
+		ch <- prometheus.MustNewConstMetric(slingshotPCIeInfoDesc, prometheus.GaugeValue, 1, device, iface, pcieSlot)
 	}
 	if hasPCIeSpeedGTS {
-		ch <- prometheus.MustNewConstMetric(c.pcieSpeedGTSDesc, prometheus.GaugeValue, pcieSpeedGTS, device, iface)
+		ch <- prometheus.MustNewConstMetric(slingshotPCIeSpeedGTSDesc, prometheus.GaugeValue, pcieSpeedGTS, device, iface)
 	}
 	if hasPCIeWidth {
-		ch <- prometheus.MustNewConstMetric(c.pcieWidthDesc, prometheus.GaugeValue, pcieWidth, device, iface)
+		ch <- prometheus.MustNewConstMetric(slingshotPCIeWidthDesc, prometheus.GaugeValue, pcieWidth, device, iface)
 	}
 	if linkState != "" || linkLayerRetry != "" || linkLoopback != "" || linkMedia != "" {
-		ch <- prometheus.MustNewConstMetric(c.linkInfoDesc, prometheus.GaugeValue, 1, device, iface, linkState, linkLayerRetry, linkLoopback, linkMedia)
+		ch <- prometheus.MustNewConstMetric(slingshotLinkInfoDesc, prometheus.GaugeValue, 1, device, iface, linkState, linkLayerRetry, linkLoopback, linkMedia)
 	}
 	if linkSpeedBps, ok := parseLinkSpeedBps(linkSpeed); ok {
-		ch <- prometheus.MustNewConstMetric(c.linkSpeedDesc, prometheus.GaugeValue, linkSpeedBps, device, iface)
+		ch <- prometheus.MustNewConstMetric(slingshotLinkSpeedDesc, prometheus.GaugeValue, linkSpeedBps, device, iface)
 	}
 
 	if nid, ok := readFloatFile(filepath.Join(devicePath, "properties", "nid")); ok {
-		ch <- prometheus.MustNewConstMetric(c.nidDesc, prometheus.GaugeValue, nid, device, iface)
+		ch <- prometheus.MustNewConstMetric(slingshotNIDDesc, prometheus.GaugeValue, nid, device, iface)
 	}
 	if pidGranule, ok := readFloatFile(filepath.Join(devicePath, "properties", "pid_granule")); ok {
-		ch <- prometheus.MustNewConstMetric(c.pidGranuleDesc, prometheus.GaugeValue, pidGranule, device, iface)
+		ch <- prometheus.MustNewConstMetric(slingshotPIDGranuleDesc, prometheus.GaugeValue, pidGranule, device, iface)
 	}
 	if linkMTU, ok := readFloatFile(filepath.Join(devicePath, "port", "mtu")); ok {
-		ch <- prometheus.MustNewConstMetric(c.linkMTUDesc, prometheus.GaugeValue, linkMTU, device, iface)
+		ch <- prometheus.MustNewConstMetric(slingshotLinkMTUDesc, prometheus.GaugeValue, linkMTU, device, iface)
 	}
 
 	return nil
@@ -708,7 +697,7 @@ func newSlingshotMetricFilter(includeExpr, excludeExpr string) (slingshotMetricF
 }
 
 func (c *slingshotCollector) telemetryMetricSpec(rawMetricName string) (slingshotTelemetryMetricSpec, bool) {
-	if description, ok := c.telemetryMetricDescriptions[rawMetricName]; ok {
+	if description, ok := slingshotTelemetryMetricDescriptionsByName[rawMetricName]; ok {
 		return slingshotTelemetryMetricSpec{
 			metricName:  rawMetricName,
 			description: description,
