@@ -257,6 +257,11 @@ func (c *hwMonCollector) updateHwmon(ch chan<- prometheus.Metric, dir, hwmonName
 			} else if element != "" {
 				name = name + "_" + cleanMetricName(element)
 			}
+			if sensorType == "power" && element == "accuracy" {
+				// The power meter accuracy is reported in percent with a
+				// trailing percent sign, for example "95.0%".
+				value = strings.TrimSuffix(value, "%")
+			}
 			parsedValue, err := strconv.ParseFloat(value, 64)
 			if err != nil {
 				continue
@@ -305,7 +310,7 @@ func (c *hwMonCollector) updateHwmon(ch chan<- prometheus.Metric, dir, hwmonName
 			if sensorType == "power" && element == "accuracy" {
 				desc := prometheus.NewDesc(name, "Hardware monitor power meter accuracy, as a ratio", hwmonLabelDesc, nil)
 				ch <- prometheus.MustNewConstMetric(
-					desc, prometheus.GaugeValue, parsedValue/1000000.0, labels...)
+					desc, prometheus.GaugeValue, parsedValue/100.0, labels...)
 				continue
 			}
 			if sensorType == "power" && (element == "average_interval" || element == "average_interval_min" || element == "average_interval_max") {
