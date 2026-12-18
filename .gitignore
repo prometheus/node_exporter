@@ -37,5 +37,6 @@ tools/tools
 # Test files extracted from ttar
 collector/fixtures/sys/
 collector/fixtures/udev/
+collector/fixtures/pcidevice-class/
 
 /vendor

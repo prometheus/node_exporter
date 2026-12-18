@@ -86,12 +86,12 @@ $(eval $(call goarch_pair,mips64el,mipsel))
 all:: vet checkmetrics checkrules common-all $(cross-test) $(test-e2e)
 
 .PHONY: test
-test: collector/fixtures/sys/.unpacked collector/fixtures/udev/.unpacked
+test: collector/fixtures/sys/.unpacked collector/fixtures/udev/.unpacked collector/fixtures/pcidevice-class/.unpacked
 	@echo ">> running tests"
 	$(GO) test -short $(test-flags) $(pkgs)
 
 .PHONY: test-32bit
-test-32bit: collector/fixtures/sys/.unpacked collector/fixtures/udev/.unpacked
+test-32bit: collector/fixtures/sys/.unpacked collector/fixtures/udev/.unpacked collector/fixtures/pcidevice-class/.unpacked
 	@echo ">> running tests in 32-bit mode"
 	@env GOARCH=$(GOARCH_CROSS) $(GO) test -tags noethtool $(pkgs)
 
@@ -110,6 +110,8 @@ update_fixtures:
 	./ttar -C collector/fixtures -c -f collector/fixtures/sys.ttar sys
 	rm -vf collector/fixtures/udev/.unpacked
 	./ttar -C collector/fixtures -c -f collector/fixtures/udev.ttar udev
+	rm -vf collector/fixtures/pcidevice-class/.unpacked
+	./ttar -C collector/fixtures -c -f collector/fixtures/pcidevice-class.ttar pcidevice-class
 
 .PHONY: tools
 tools:
