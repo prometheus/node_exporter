@@ -224,7 +224,30 @@ func parseFilesystemLabels(mountInfo []*procfs.MountInfo) ([]filesystemLabels, e
 		})
 	}
 
-	return filesystems, nil
+	return dropShadowedMounts(filesystems), nil
+}
+
+// dropShadowedMounts removes mounts that a later mount of the same device and
+// filesystem type at the same mount point hides, for example a read-only bind
+// mount of a directory onto itself. Only the last of them is visible at that
+// path, and keeping the others would export duplicate series.
+func dropShadowedMounts(filesystems []filesystemLabels) []filesystemLabels {
+	type mountKey struct {
+		device, mountPoint, fsType string
+	}
+
+	last := make(map[mountKey]int, len(filesystems))
+	for i, fs := range filesystems {
+		last[mountKey{fs.device, fs.mountPoint, fs.fsType}] = i
+	}
+
+	visible := make([]filesystemLabels, 0, len(last))
+	for i, fs := range filesystems {
+		if last[mountKey{fs.device, fs.mountPoint, fs.fsType}] == i {
+			visible = append(visible, fs)
+		}
+	}
+	return visible
 }
 
 // see https://github.com/prometheus/node_exporter/issues/3157#issuecomment-2422761187
