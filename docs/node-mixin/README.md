@@ -31,6 +31,11 @@ You can then build the Prometheus rules files `node_alerts.yaml` and
 make node_alerts.yaml node_rules.yaml
 ```
 
+A pre-generated copy of the alerting rules is also checked into
+[`examples/node-alerts.yml`](../../examples/node-alerts.yml) for users who want
+a plain YAML starting point without running Jsonnet.
+
+
 You can also build a directory `dashboard_out` with the JSON dashboard files
 for Grafana:
 
