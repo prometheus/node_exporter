@@ -75,3 +75,28 @@ func TestCustomSysPath(t *testing.T) {
 		t.Errorf("Expected: %s, Got: %s", want, got)
 	}
 }
+
+func TestRootfsStripPrefix(t *testing.T) {
+	tests := []struct {
+		rootfs string
+		path   string
+		want   string
+	}{
+		{"/", "/host/media/volume1", "/host/media/volume1"},
+		{"/host", "/host/media/volume1", "/media/volume1"},
+		{"/host", "/host", "/"},
+		{"/host/", "/host/media/volume1", "/media/volume1"},
+		{"/host/", "/host", "/"},
+		{"/host", "/hostname/data", "/hostname/data"},
+		{"/host", "/hostname", "/hostname"},
+	}
+
+	for _, test := range tests {
+		if _, err := kingpin.CommandLine.Parse([]string{"--path.rootfs", test.rootfs}); err != nil {
+			t.Fatal(err)
+		}
+		if got := rootfsStripPrefix(test.path); got != test.want {
+			t.Errorf("rootfsStripPrefix(%q) with rootfs %q = %q, want %q", test.path, test.rootfs, got, test.want)
+		}
+	}
+}
