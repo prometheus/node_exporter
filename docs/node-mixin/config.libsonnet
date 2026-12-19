@@ -53,6 +53,10 @@
     // CPU utilization (%) on which to trigger the
     // 'NodeCPUHighUsage' alert.
     cpuHighUsageThreshold: 90,
+    // CPU steal (%) on which to trigger the 'NodeCPUHighSteal' alert.
+    // Steal is CPU time the hypervisor gave to other guests while this
+    // VM had runnable work.
+    cpuStealThreshold: 10,
     // Load average 1m (per core) on which to trigger the
     // 'NodeSystemSaturation' alert.
     systemSaturationPerCoreThreshold: 2,

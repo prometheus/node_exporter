@@ -326,6 +326,22 @@
             },
           },
           {
+            alert: 'NodeCPUHighSteal',
+            expr: |||
+              avg without (cpu, mode) (rate(node_cpu_seconds_total{%(nodeExporterSelector)s, mode="steal"}[5m])) * 100 > %(cpuStealThreshold)d
+            ||| % $._config,
+            'for': '20m',
+            labels: {
+              severity: 'info',
+            },
+            annotations: {
+              summary: 'High CPU steal.',
+              description: |||
+                CPU steal at {{ $labels.instance }} has been above %(cpuStealThreshold)d%% for the last 20 minutes, is currently at {{ printf "%%.2f" $value }}%%. The hypervisor is withholding CPU time from this VM.
+              ||| % $._config,
+            },
+          },
+          {
             alert: 'NodeSystemSaturation',
             expr: |||
               node_load1{%(nodeExporterSelector)s}
