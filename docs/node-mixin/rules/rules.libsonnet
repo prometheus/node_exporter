@@ -23,6 +23,17 @@
             ||| % $._config,
           },
           {
+            // CPU steal is the fraction of CPU time the hypervisor withheld
+            // from this VM while it had runnable work. It is excluded from
+            // the utilisation above, so record it on its own.
+            record: 'instance:node_cpu_steal:rate%(rateInterval)s' % $._config,
+            expr: |||
+              avg without (cpu, mode) (
+                rate(node_cpu_seconds_total{%(nodeExporterSelector)s, mode="steal"}[%(rateInterval)s])
+              )
+            ||| % $._config,
+          },
+          {
             // This is CPU saturation: 1min avg run queue length / number of CPUs.
             // Can go over 1.
             // TODO: There are situation where a run queue >1/core is just normal and fine.
