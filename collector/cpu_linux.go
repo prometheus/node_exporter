@@ -359,17 +359,30 @@ func (c *cpuCollector) updateOnline(ch chan<- prometheus.Metric) error {
 	if err != nil {
 		return err
 	}
+
+	onlineValues := make([]float64, len(cpus))
+	supported := false
+	for i, cpu := range cpus {
+		online, err := cpu.Online()
+		switch {
+		case err == nil:
+			supported = true
+		case errors.Is(err, os.ErrNotExist):
+			// The kernel only creates the online file for CPUs that can be
+			// taken offline. A CPU without it, such as the boot CPU on x86,
+			// is always online.
+			online = true
+		}
+		if online {
+			onlineValues[i] = 1
+		}
+	}
 	// No-op if the system does not support CPU online stats.
-	cpu0 := cpus[0]
-	if _, err := cpu0.Online(); err != nil && errors.Is(err, os.ErrNotExist) {
+	if !supported {
 		return nil
 	}
-	for _, cpu := range cpus {
-		setOnline := float64(0)
-		if online, _ := cpu.Online(); online {
-			setOnline = 1
-		}
-		ch <- prometheus.MustNewConstMetric(c.cpuOnline, prometheus.GaugeValue, setOnline, cpu.Number())
+	for i, cpu := range cpus {
+		ch <- prometheus.MustNewConstMetric(c.cpuOnline, prometheus.GaugeValue, onlineValues[i], cpu.Number())
 	}
 
 	return nil
