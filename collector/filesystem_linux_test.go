@@ -130,6 +130,42 @@ func Test_parseFilesystemLabelsShadowedMounts(t *testing.T) {
 	}
 }
 
+func Test_parseFilesystemLabelsSameMountPointDifferentDevice(t *testing.T) {
+	// A tmpfs mounted over /tmp on an ext4 partition. The two mounts have
+	// different devices, so their labels differ and both are kept.
+	in := []*procfs.MountInfo{
+		{
+			MajorMinorVer: "8:2",
+			Source:        "/dev/sda2",
+			MountPoint:    "/tmp",
+			FSType:        "ext4",
+			Options:       map[string]string{"rw": ""},
+			SuperOptions:  map[string]string{"rw": ""},
+		},
+		{
+			MajorMinorVer: "0:40",
+			Source:        "tmpfs",
+			MountPoint:    "/tmp",
+			FSType:        "tmpfs",
+			Options:       map[string]string{"rw": ""},
+			SuperOptions:  map[string]string{"rw": ""},
+		},
+	}
+
+	got, err := parseFilesystemLabels(in)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var devices []string
+	for _, fs := range got {
+		devices = append(devices, fs.device)
+	}
+	if want := []string{"/dev/sda2", "tmpfs"}; strings.Join(devices, " ") != strings.Join(want, " ") {
+		t.Fatalf("expected devices %v at /tmp, got %v", want, devices)
+	}
+}
+
 func Test_isFilesystemReadOnly(t *testing.T) {
 	tests := map[string]struct {
 		labels   filesystemLabels
