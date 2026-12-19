@@ -363,6 +363,8 @@ non_deterministic_metrics=$(cat << METRICS
   node_memory_inactive_bytes
   node_memory_internal_bytes
   node_memory_laundry_bytes
+  node_memory_memorystatus_level
+  node_memory_memorystatus_vm_pressure_level
   node_memory_purgeable_bytes
   node_memory_size_bytes
   node_memory_swapped_in_bytes_total
