@@ -19,10 +19,16 @@
 package collector
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
 	"reflect"
 	"regexp"
+	"strconv"
+	"strings"
 
 	"github.com/alecthomas/kingpin/v2"
 	"github.com/prometheus/client_golang/prometheus"
@@ -90,18 +96,23 @@ func (c *netStatCollector) Update(ch chan<- prometheus.Metric) error {
 		return fmt.Errorf("couldn't get SNMP6 stats: %w", err)
 	}
 
-	c.emitStruct(ch, netStats.TcpExt)
-	c.emitStruct(ch, netStats.IpExt)
-	c.emitStruct(ch, snmpStats.Ip)
-	c.emitStruct(ch, snmpStats.Icmp)
-	c.emitStruct(ch, snmpStats.IcmpMsg)
-	c.emitStruct(ch, snmpStats.Tcp)
-	c.emitStruct(ch, snmpStats.Udp)
-	c.emitStruct(ch, snmpStats.UdpLite)
-	c.emitStruct(ch, snmp6Stats.Ip6)
-	c.emitStruct(ch, snmp6Stats.Icmp6)
-	c.emitStruct(ch, snmp6Stats.Udp6)
-	c.emitStruct(ch, snmp6Stats.UdpLite6)
+	handled := make(map[string]struct{})
+	c.emitStruct(ch, netStats.TcpExt, handled)
+	c.emitStruct(ch, netStats.IpExt, handled)
+	c.emitStruct(ch, snmpStats.Ip, handled)
+	c.emitStruct(ch, snmpStats.Icmp, handled)
+	c.emitStruct(ch, snmpStats.IcmpMsg, handled)
+	c.emitStruct(ch, snmpStats.Tcp, handled)
+	c.emitStruct(ch, snmpStats.Udp, handled)
+	c.emitStruct(ch, snmpStats.UdpLite, handled)
+	c.emitStruct(ch, snmp6Stats.Ip6, handled)
+	c.emitStruct(ch, snmp6Stats.Icmp6, handled)
+	c.emitStruct(ch, snmp6Stats.Udp6, handled)
+	c.emitStruct(ch, snmp6Stats.UdpLite6, handled)
+
+	if err := c.emitRawStats(ch, handled); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -109,7 +120,7 @@ func (c *netStatCollector) Update(ch chan<- prometheus.Metric) error {
 // emitStruct emits one metric per non-nil field of a procfs netstat/snmp
 // statistics struct, using the struct's type name as the protocol name and
 // looking up the pre-built descriptor by "<protocol>_<field>".
-func (c *netStatCollector) emitStruct(ch chan<- prometheus.Metric, stats any) {
+func (c *netStatCollector) emitStruct(ch chan<- prometheus.Metric, stats any, handled map[string]struct{}) {
 	v := reflect.ValueOf(stats)
 	protocol := v.Type().Name()
 
@@ -121,6 +132,7 @@ func (c *netStatCollector) emitStruct(ch chan<- prometheus.Metric, stats any) {
 
 		name := v.Type().Field(i).Name
 		key := protocol + "_" + name
+		handled[key] = struct{}{}
 		desc, ok := netStatDescs[key]
 		if !ok {
 			continue
@@ -131,4 +143,136 @@ func (c *netStatCollector) emitStruct(ch chan<- prometheus.Metric, stats any) {
 
 		ch <- prometheus.MustNewConstMetric(desc, prometheus.UntypedValue, *value)
 	}
+}
+
+type rawNetStat struct {
+	protocol string
+	name     string
+	value    float64
+}
+
+// emitRawStats emits counters present in the raw proc files but not populated
+// by the procfs structs, preserving metrics that procfs does not parse or model.
+func (c *netStatCollector) emitRawStats(ch chan<- prometheus.Metric, handled map[string]struct{}) error {
+	netStats, err := readRawNetStatFile(
+		procFilePath(fmt.Sprintf("%d/net/netstat", c.proc.PID)),
+		parseRawNetStats,
+	)
+	if err != nil {
+		return fmt.Errorf("couldn't get netstats: %w", err)
+	}
+	c.emitRawNetStats(ch, netStats, handled)
+
+	snmpStats, err := readRawNetStatFile(
+		procFilePath(fmt.Sprintf("%d/net/snmp", c.proc.PID)),
+		parseRawNetStats,
+	)
+	if err != nil {
+		return fmt.Errorf("couldn't get SNMP stats: %w", err)
+	}
+	c.emitRawNetStats(ch, snmpStats, handled)
+
+	snmp6Stats, err := readRawNetStatFile(
+		procFilePath(fmt.Sprintf("%d/net/snmp6", c.proc.PID)),
+		parseRawSNMP6Stats,
+	)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("couldn't get SNMP6 stats: %w", err)
+	}
+	c.emitRawNetStats(ch, snmp6Stats, handled)
+
+	return nil
+}
+
+func (c *netStatCollector) emitRawNetStats(ch chan<- prometheus.Metric, stats map[string]rawNetStat, handled map[string]struct{}) {
+	for key, stat := range stats {
+		if _, ok := handled[key]; ok {
+			continue
+		}
+		if !c.fieldPattern.MatchString(key) {
+			continue
+		}
+
+		desc, ok := netStatDescs[key]
+		if !ok {
+			desc = prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, netStatsSubsystem, key),
+				fmt.Sprintf("Statistic %s.", stat.protocol+stat.name),
+				nil, nil,
+			)
+		}
+		ch <- prometheus.MustNewConstMetric(desc, prometheus.UntypedValue, stat.value)
+		handled[key] = struct{}{}
+	}
+}
+
+func readRawNetStatFile(fileName string, parse func(io.Reader, string) (map[string]rawNetStat, error)) (map[string]rawNetStat, error) {
+	file, err := os.Open(fileName)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return parse(file, fileName)
+}
+
+func parseRawNetStats(r io.Reader, fileName string) (map[string]rawNetStat, error) {
+	stats := make(map[string]rawNetStat)
+	scanner := bufio.NewScanner(r)
+
+	for scanner.Scan() {
+		nameParts := strings.Fields(scanner.Text())
+		if len(nameParts) == 0 {
+			continue
+		}
+		if !scanner.Scan() {
+			return nil, fmt.Errorf("missing value line in %s", fileName)
+		}
+		valueParts := strings.Fields(scanner.Text())
+		protocol := strings.TrimSuffix(nameParts[0], ":")
+		if len(nameParts) != len(valueParts) {
+			return nil, fmt.Errorf("mismatch field count in %s: %s", fileName, protocol)
+		}
+		for i := 1; i < len(nameParts); i++ {
+			value, err := strconv.ParseFloat(valueParts[i], 64)
+			if err != nil {
+				return nil, fmt.Errorf("invalid value %s in %s: %w", valueParts[i], fileName, err)
+			}
+			key := protocol + "_" + nameParts[i]
+			stats[key] = rawNetStat{protocol: protocol, name: nameParts[i], value: value}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+
+	return stats, nil
+}
+
+func parseRawSNMP6Stats(r io.Reader, fileName string) (map[string]rawNetStat, error) {
+	stats := make(map[string]rawNetStat)
+	scanner := bufio.NewScanner(r)
+
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 2 {
+			continue
+		}
+		sixIndex := strings.Index(fields[0], "6")
+		if sixIndex == -1 {
+			continue
+		}
+		protocol := fields[0][:sixIndex+1]
+		name := fields[0][sixIndex+1:]
+		value, err := strconv.ParseFloat(fields[1], 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid value %s in %s: %w", fields[1], fileName, err)
+		}
+		key := protocol + "_" + name
+		stats[key] = rawNetStat{protocol: protocol, name: name, value: value}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+
+	return stats, nil
 }

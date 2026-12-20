@@ -187,3 +187,36 @@ node_netstat_Udp_SndbufErrors 8
 		t.Errorf("unexpected collecting result:\n%s", err)
 	}
 }
+
+func TestNetStatsFallsBackToRawFiles(t *testing.T) {
+	if _, err := kingpin.CommandLine.Parse([]string{}); err != nil {
+		t.Fatal(err)
+	}
+	origProcPath := *procPath
+	origFields := *netStatFields
+	t.Cleanup(func() {
+		*procPath = origProcPath
+		*netStatFields = origFields
+	})
+	*procPath = "fixtures/proc"
+	*netStatFields = "^TcpExt_(TCPAbortOnMemory|TCPTimeouts|TCPZeroWindowDrop)$"
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	c := NewTestNetStatCollector(t, logger)
+
+	expected := `
+# HELP node_netstat_TcpExt_TCPAbortOnMemory Statistic TcpExtTCPAbortOnMemory.
+# TYPE node_netstat_TcpExt_TCPAbortOnMemory untyped
+node_netstat_TcpExt_TCPAbortOnMemory 0
+# HELP node_netstat_TcpExt_TCPTimeouts Statistic TcpExtTCPTimeouts.
+# TYPE node_netstat_TcpExt_TCPTimeouts untyped
+node_netstat_TcpExt_TCPTimeouts 115
+# HELP node_netstat_TcpExt_TCPZeroWindowDrop Statistic TcpExtTCPZeroWindowDrop.
+# TYPE node_netstat_TcpExt_TCPZeroWindowDrop untyped
+node_netstat_TcpExt_TCPZeroWindowDrop 7
+`
+
+	if err := testutil.CollectAndCompare(c, strings.NewReader(expected)); err != nil {
+		t.Errorf("unexpected collecting result:\n%s", err)
+	}
+}
