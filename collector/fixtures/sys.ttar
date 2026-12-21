@@ -12088,6 +12088,71 @@ Mode: 644
 Directory: sys/hwmon
 Mode: 755
 # ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/alarms
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/alarms/class
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/alarms/class/hwmon
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/alarms/class/hwmon/hwmon0
+SymlinkTo: ../../devices/platform/nct6775.656/hwmon/hwmon0
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/alarms/devices
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/alarms/devices/platform
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/alarms/devices/platform/nct6775.656
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/alarms/devices/platform/nct6775.656/hwmon
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Directory: sys/hwmon/alarms/devices/platform/nct6775.656/hwmon/hwmon0
+Mode: 755
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/alarms/devices/platform/nct6775.656/hwmon/hwmon0/device
+SymlinkTo: ../..
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/alarms/devices/platform/nct6775.656/hwmon/hwmon0/in0_input
+Lines: 1
+1104
+Mode: 644
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/alarms/devices/platform/nct6775.656/hwmon/hwmon0/in0_min
+Lines: 1
+1200
+Mode: 644
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/alarms/devices/platform/nct6775.656/hwmon/hwmon0/in0_min_alarm
+Lines: 1
+1
+Mode: 644
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/alarms/devices/platform/nct6775.656/hwmon/hwmon0/name
+Lines: 1
+nct6779
+Mode: 644
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/alarms/devices/platform/nct6775.656/hwmon/hwmon0/temp1_crit
+Lines: 1
+90000
+Mode: 644
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/alarms/devices/platform/nct6775.656/hwmon/hwmon0/temp1_crit_alarm
+Lines: 1
+1
+Mode: 644
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Path: sys/hwmon/alarms/devices/platform/nct6775.656/hwmon/hwmon0/temp1_input
+Lines: 1
+95000
+Mode: 644
+# ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 Directory: sys/hwmon/duplicate_chip_names
 Mode: 755
 # ttar - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
