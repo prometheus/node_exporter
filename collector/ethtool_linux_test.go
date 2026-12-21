@@ -98,6 +98,74 @@ func (e *EthtoolFixture) DriverInfo(intf string) (ethtool.DrvInfo, error) {
 	return res, err
 }
 
+func (e *EthtoolFixture) Channels(intf string) (ethtool.Channels, error) {
+	res := ethtool.Channels{}
+
+	fixtureFile, err := os.Open(filepath.Join(e.fixturePath, intf, "channels"))
+	if e, ok := err.(*os.PathError); ok && e.Err == syscall.ENOENT {
+		// The fixture for this interface doesn't exist. Translate that to unix.EOPNOTSUPP
+		// to replicate an interface that doesn't support ethtool driver info
+		return res, unix.EOPNOTSUPP
+	}
+	if err != nil {
+		return res, err
+	}
+	defer fixtureFile.Close()
+
+	var maximum bool
+	var counter uint64
+	scanner := bufio.NewScanner(fixtureFile)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+
+		key, value, found := strings.Cut(line, ":")
+		switch {
+		case key == "Pre-set maximums":
+			maximum = true
+		case key == "Current hardware settings":
+			maximum = false
+		}
+
+		value = strings.TrimSpace(value)
+		if !found || value == "" {
+			continue
+		}
+
+		counter, err = strconv.ParseUint(value, 10, 32)
+		switch key {
+		case "RX":
+			if maximum {
+				res.MaxRx = uint32(counter)
+			} else {
+				res.RxCount = uint32(counter)
+			}
+		case "TX":
+			if maximum {
+				res.MaxTx = uint32(counter)
+			} else {
+				res.TxCount = uint32(counter)
+			}
+		case "Other":
+			if maximum {
+				res.MaxOther = uint32(counter)
+			} else {
+				res.OtherCount = uint32(counter)
+			}
+		case "Combined":
+			if maximum {
+				res.MaxCombined = uint32(counter)
+			} else {
+				res.CombinedCount = uint32(counter)
+			}
+		}
+	}
+
+	return res, err
+}
+
 func (e *EthtoolFixture) Stats(intf string) (map[string]uint64, error) {
 	res := make(map[string]uint64)
 
@@ -291,6 +359,30 @@ func TestEthToolCollector(t *testing.T) {
 	testcase := `# HELP node_ethtool_align_errors Network interface align_errors
 # TYPE node_ethtool_align_errors untyped
 node_ethtool_align_errors{device="eth0"} 0
+# HELP node_ethtool_channels_receive_maximum Maximum number of receive channels the driver supports
+# TYPE node_ethtool_channels_receive_maximum gauge
+node_ethtool_channels_receive_maximum{device="eth0"} 96
+# HELP node_ethtool_channels_combined_count Current number of combined channels configured
+# TYPE node_ethtool_channels_combined_count gauge
+node_ethtool_channels_combined_count{device="eth0"} 32
+# HELP node_ethtool_channels_combined_maximum Maximum number of combined channels the driver supports
+# TYPE node_ethtool_channels_combined_maximum gauge
+node_ethtool_channels_combined_maximum{device="eth0"} 96
+# HELP node_ethtool_channels_other_count Current number of other channels configured
+# TYPE node_ethtool_channels_other_count gauge
+node_ethtool_channels_other_count{device="eth0"} 1
+# HELP node_ethtool_channels_other_maximum Maximum number of other channels the driver supports
+# TYPE node_ethtool_channels_other_maximum gauge
+node_ethtool_channels_other_maximum{device="eth0"} 1
+# HELP node_ethtool_channels_receive_count Current number of receive channels configured
+# TYPE node_ethtool_channels_receive_count gauge
+node_ethtool_channels_receive_count{device="eth0"} 0
+# HELP node_ethtool_channels_transmit_count Current number of transmit channels configured
+# TYPE node_ethtool_channels_transmit_count gauge
+node_ethtool_channels_transmit_count{device="eth0"} 0
+# HELP node_ethtool_channels_transmit_maximum Maximum number of transmit channels the driver supports
+# TYPE node_ethtool_channels_transmit_maximum gauge
+node_ethtool_channels_transmit_maximum{device="eth0"} 96
 # HELP node_ethtool_info A metric with a constant '1' value labeled by bus_info, device, driver, expansion_rom_version, firmware_version, version.
 # TYPE node_ethtool_info gauge
 node_ethtool_info{bus_info="0000:00:1f.6",device="eth0",driver="e1000e",expansion_rom_version="",firmware_version="0.5-4",version="5.11.0-22-generic"} 1
@@ -375,6 +467,7 @@ node_network_supported_speed_bytes{device="eth0",duplex="half",mode="100baseT"} 
 node_network_supported_speed_bytes{device="eth0",duplex="half",mode="10baseT"} 1.25e+06
 `
 	*sysPath = "fixtures/sys"
+	*ethtoolChannels = true
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	collector, err := NewEthtoolTestCollector(logger)
