@@ -20,6 +20,11 @@ local tableTransformation = table.queryOptions.transformation;
 
 {
 
+  intervalVariable(config)::
+    variable.interval.new('interval', config.intervalOptions)
+    + variable.interval.withAutoOption(config.intervalAutoCount, config.minimumTimeInterval)
+    + variable.interval.generalOptions.withLabel('Interval'),
+
   new(config=null, platform=null, uid=null):: {
 
     local prometheusDatasourceVariable = variable.datasource.new(
@@ -70,6 +75,7 @@ local tableTransformation = table.queryOptions.transformation;
 
     local idleCPU =
       timeSeriesPanel.new('CPU Usage')
+      + tsQueryOptions.withInterval('$interval')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withUnit('percentunit')
       + tsCustom.stacking.withMode('normal')
@@ -89,12 +95,12 @@ local tableTransformation = table.queryOptions.transformation;
             )
           ||| % config,
         )
-        + prometheus.withLegendFormat('{{cpu}}')
-        + prometheus.withIntervalFactor(5),
+        + prometheus.withLegendFormat('{{cpu}}'),
       ]),
 
     local systemLoad =
       timeSeriesPanel.new('Load Average')
+      + tsQueryOptions.withInterval('$interval')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withUnit('short')
       + tsStandardOptions.withMin(0)
@@ -110,6 +116,7 @@ local tableTransformation = table.queryOptions.transformation;
 
     local memoryGraphPanelPrototype =
       timeSeriesPanel.new('Memory Usage')
+      + tsQueryOptions.withInterval('$interval')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withUnit('bytes')
       + tsStandardOptions.withMin(0)
@@ -194,6 +201,7 @@ local tableTransformation = table.queryOptions.transformation;
     // NOTE: avg() is used to circumvent a label change caused by a node_exporter rollout.
     local memoryGaugePanelPrototype =
       gaugePanel.new('Memory Usage')
+      + gaugePanel.queryOptions.withInterval('$interval')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + gaugePanel.standardOptions.thresholds.withSteps([
         gaugeStep.withColor('rgba(50, 172, 45, 0.97)'),
@@ -261,6 +269,7 @@ local tableTransformation = table.queryOptions.transformation;
 
     local diskIO =
       timeSeriesPanel.new('Disk I/O')
+      + tsQueryOptions.withInterval('$interval')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withMin(0)
       + tsCustom.withFillOpacity(0)
@@ -269,14 +278,11 @@ local tableTransformation = table.queryOptions.transformation;
       + tsQueryOptions.withTargets([
         // TODO: Does it make sense to have those three in the same panel?
         prometheus.new('$datasource', 'rate(node_disk_read_bytes_total{%(nodeExporterSelector)s, instance="$instance", %(clusterLabel)s=~"$cluster", %(diskDeviceSelector)s}[$__rate_interval])' % config)
-        + prometheus.withLegendFormat('{{device}} read')
-        + prometheus.withIntervalFactor(1),
+        + prometheus.withLegendFormat('{{device}} read'),
         prometheus.new('$datasource', 'rate(node_disk_written_bytes_total{%(nodeExporterSelector)s, instance="$instance", %(clusterLabel)s=~"$cluster", %(diskDeviceSelector)s}[$__rate_interval])' % config)
-        + prometheus.withLegendFormat('{{device}} written')
-        + prometheus.withIntervalFactor(1),
+        + prometheus.withLegendFormat('{{device}} written'),
         prometheus.new('$datasource', 'rate(node_disk_io_time_seconds_total{%(nodeExporterSelector)s, instance="$instance", %(clusterLabel)s=~"$cluster", %(diskDeviceSelector)s}[$__rate_interval])' % config)
-        + prometheus.withLegendFormat('{{device}} io time')
-        + prometheus.withIntervalFactor(1),
+        + prometheus.withLegendFormat('{{device}} io time'),
       ])
       + tsStandardOptions.withOverrides(
         [
@@ -424,6 +430,7 @@ local tableTransformation = table.queryOptions.transformation;
 
     local networkReceived =
       timeSeriesPanel.new('Network Received')
+      + tsQueryOptions.withInterval('$interval')
       + timeSeriesPanel.panelOptions.withDescription('Network received (bits/s)')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withUnit('bps')
@@ -433,12 +440,12 @@ local tableTransformation = table.queryOptions.transformation;
       + tsOptions.tooltip.withMode('multi')
       + tsQueryOptions.withTargets([
         prometheus.new('$datasource', 'rate(node_network_receive_bytes_total{%(nodeExporterSelector)s, instance="$instance", %(clusterLabel)s=~"$cluster", device!="lo"}[$__rate_interval]) * 8' % config)
-        + prometheus.withLegendFormat('{{device}}')
-        + prometheus.withIntervalFactor(1),
+        + prometheus.withLegendFormat('{{device}}'),
       ]),
 
     local networkTransmitted =
       timeSeriesPanel.new('Network Transmitted')
+      + tsQueryOptions.withInterval('$interval')
       + timeSeriesPanel.panelOptions.withDescription('Network transmitted (bits/s)')
       + variable.query.withDatasourceFromVariable(prometheusDatasourceVariable)
       + tsStandardOptions.withUnit('bps')
@@ -447,8 +454,7 @@ local tableTransformation = table.queryOptions.transformation;
       + tsOptions.tooltip.withMode('multi')
       + tsQueryOptions.withTargets([
         prometheus.new('$datasource', 'rate(node_network_transmit_bytes_total{%(nodeExporterSelector)s, instance="$instance", %(clusterLabel)s=~"$cluster", device!="lo"}[$__rate_interval]) * 8' % config)
-        + prometheus.withLegendFormat('{{device}}')
-        + prometheus.withIntervalFactor(1),
+        + prometheus.withLegendFormat('{{device}}'),
       ]),
 
     local cpuRow =
@@ -493,6 +499,7 @@ local tableTransformation = table.queryOptions.transformation;
         prometheusDatasourceVariable,
         clusterVariable,
         instanceVariable,
+        $.intervalVariable(config),
       ],
 
     dashboard: if platform == 'Linux' then
