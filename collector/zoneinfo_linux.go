@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"sync"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/procfs"
@@ -25,6 +26,7 @@ import (
 const zoneinfoSubsystem = "zoneinfo"
 
 type zoneinfoCollector struct {
+	gaugeMetricDescsMu sync.Mutex
 	gaugeMetricDescs   map[string]*prometheus.Desc
 	counterMetricDescs map[string]*prometheus.Desc
 	logger             *slog.Logger
@@ -65,7 +67,7 @@ func (c *zoneinfoCollector) Update(ch chan<- prometheus.Metric) error {
 				continue
 			}
 			metricName := typeOfMetricStruct.Field(i).Name
-			desc, ok := c.gaugeMetricDescs[metricName]
+			desc, ok := c.gaugeMetricDesc(metricName)
 			metricType := prometheus.GaugeValue
 			if !ok {
 				desc = c.counterMetricDescs[metricName]
@@ -76,21 +78,38 @@ func (c *zoneinfoCollector) Update(ch chan<- prometheus.Metric) error {
 				node, zone)
 		}
 		for i, value := range metric.Protection {
-			metricName := fmt.Sprintf("protection_%d", i)
-			desc, ok := c.gaugeMetricDescs[metricName]
-			if !ok {
-				desc = prometheus.NewDesc(
-					prometheus.BuildFQName(namespace, zoneinfoSubsystem, metricName),
-					fmt.Sprintf("Protection array %d. field", i),
-					[]string{"node", "zone"}, nil)
-				c.gaugeMetricDescs[metricName] = desc
-			}
+			desc := c.protectionMetricDesc(i)
 			ch <- prometheus.MustNewConstMetric(desc, prometheus.GaugeValue,
 				float64(*value), node, zone)
 		}
 
 	}
 	return nil
+}
+
+func (c *zoneinfoCollector) gaugeMetricDesc(metricName string) (*prometheus.Desc, bool) {
+	c.gaugeMetricDescsMu.Lock()
+	defer c.gaugeMetricDescsMu.Unlock()
+
+	desc, ok := c.gaugeMetricDescs[metricName]
+	return desc, ok
+}
+
+func (c *zoneinfoCollector) protectionMetricDesc(index int) *prometheus.Desc {
+	metricName := fmt.Sprintf("protection_%d", index)
+
+	c.gaugeMetricDescsMu.Lock()
+	defer c.gaugeMetricDescsMu.Unlock()
+
+	desc, ok := c.gaugeMetricDescs[metricName]
+	if !ok {
+		desc = prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, zoneinfoSubsystem, metricName),
+			fmt.Sprintf("Protection array %d. field", index),
+			[]string{"node", "zone"}, nil)
+		c.gaugeMetricDescs[metricName] = desc
+	}
+	return desc
 }
 
 func createGaugeMetricDescriptions() map[string]*prometheus.Desc {
