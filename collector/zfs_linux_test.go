@@ -18,6 +18,7 @@ package collector
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -568,4 +569,48 @@ func TestPoolStateParsing(t *testing.T) {
 	if !handlerCalled {
 		t.Fatal("Zpool parsing handler was not called for some expected sysctls")
 	}
+}
+
+func TestZpoolParsingBlankAndShortLines(t *testing.T) {
+	c := zfsCollector{}
+
+	t.Run("blank line after data row", func(t *testing.T) {
+		input := strings.Join([]string{
+			"12 3 0x00 1 80 79205351707403 395818011156865",
+			"nread nwritten reads writes wtime wlentime wupdate rtime rlentime rupdate wcnt rcnt",
+			"1884160 3206144 22 132 7155162 104112268 79210489694949 24168078 104112268 79210489849220 0 0",
+			"",
+		}, "\n")
+
+		var got uint64
+		var found bool
+		err := c.parsePoolProcfsFile(strings.NewReader(input), "fixtures/proc/spl/kstat/zfs/pool1/io", func(_ string, s zfsSysctl, v uint64) {
+			if s == zfsSysctl("kstat.zfs.misc.io.nread") {
+				got = v
+				found = true
+			}
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !found || got != 1884160 {
+			t.Fatalf("expected kstat.zfs.misc.io.nread=1884160, got found=%v val=%d", found, got)
+		}
+	})
+
+	t.Run("short data row returns error", func(t *testing.T) {
+		input := strings.Join([]string{
+			"12 3 0x00 1 80 79205351707403 395818011156865",
+			"nread nwritten reads writes wtime wlentime wupdate rtime rlentime rupdate wcnt rcnt",
+			"1884160 3206144 22",
+		}, "\n")
+
+		err := c.parsePoolProcfsFile(strings.NewReader(input), "fixtures/proc/spl/kstat/zfs/pool1/io", func(string, zfsSysctl, uint64) {})
+		if err == nil {
+			t.Fatal("expected error for short data row, got nil")
+		}
+		if !strings.Contains(err.Error(), "expected at least 12 fields") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
 }
