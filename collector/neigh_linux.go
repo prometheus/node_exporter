@@ -58,7 +58,7 @@ type neighCollector struct {
 }
 
 func init() {
-	registerCollector("neigh", defaultEnabled, NewNeighCollector)
+	registerCollector("neigh", defaultDisabled, NewNeighCollector)
 }
 
 var (
