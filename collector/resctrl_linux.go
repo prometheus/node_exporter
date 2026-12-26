@@ -87,19 +87,21 @@ func (c *resctrlCollector) Update(ch chan<- prometheus.Metric) error {
 		if domain.Resource != "L3" {
 			continue
 		}
-		found = true
 
 		// The bandwidth counters wrap. No correction is applied: Prometheus
 		// reads a wrap as a counter reset, which is the closest available
 		// approximation.
 		if v := domain.MBMTotalBytes; v != nil {
 			ch <- prometheus.MustNewConstMetric(resctrlMemoryBandwidth, prometheus.CounterValue, float64(*v), domain.ID, "total")
+			found = true
 		}
 		if v := domain.MBMLocalBytes; v != nil {
 			ch <- prometheus.MustNewConstMetric(resctrlMemoryBandwidth, prometheus.CounterValue, float64(*v), domain.ID, "local")
+			found = true
 		}
 		if v := domain.LLCOccupancy; v != nil {
 			ch <- prometheus.MustNewConstMetric(resctrlLLCOccupancy, prometheus.GaugeValue, float64(*v), domain.ID)
+			found = true
 		}
 	}
 

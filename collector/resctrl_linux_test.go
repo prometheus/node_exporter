@@ -72,6 +72,27 @@ node_resctrl_memory_bandwidth_bytes_total{domain="1",scope="total"} 1.0509813683
 	}
 }
 
+func TestResctrlUnavailable(t *testing.T) {
+	previous := *resctrlPath
+	t.Cleanup(func() { *resctrlPath = previous })
+	// The only L3 counter in this fixture reports "Unavailable".
+	*resctrlPath = "fixtures/resctrl_unavailable"
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	c, err := NewResctrlCollector(logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ch := make(chan prometheus.Metric, 3)
+	if err := c.Update(ch); err != ErrNoData {
+		t.Fatalf("expected ErrNoData, got %v", err)
+	}
+	if len(ch) != 0 {
+		t.Fatalf("expected no samples, got %d", len(ch))
+	}
+}
+
 func TestResctrlNotMounted(t *testing.T) {
 	*resctrlPath = t.TempDir()
 
