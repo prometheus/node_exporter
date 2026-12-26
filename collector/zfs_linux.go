@@ -271,6 +271,12 @@ func (c *zfsCollector) parsePoolProcfsFile(reader io.Reader, zpoolPath string, h
 		if !parseLine {
 			continue
 		}
+		if len(line) == 0 {
+			continue
+		}
+		if len(line) < len(fields) {
+			return fmt.Errorf("expected at least %d fields in %q, got %d", len(fields), zpoolPath, len(line))
+		}
 
 		zpoolPathElements := strings.Split(zpoolPath, "/")
 		pathLen := len(zpoolPathElements)
