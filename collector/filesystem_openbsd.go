@@ -63,13 +63,17 @@ func (c *filesystemCollector) GetStats() (stats []filesystemStats, err error) {
 				mountPoint: mountpoint,
 				fsType:     fstype,
 			},
-			size:      float64(v.F_blocks) * float64(v.F_bsize),
-			free:      float64(v.F_bfree) * float64(v.F_bsize),
-			avail:     float64(v.F_bavail) * float64(v.F_bsize),
-			files:     float64(v.F_files),
-			filesFree: float64(v.F_ffree),
-			ro:        ro,
+			ro: ro,
 		})
 	}
+	c.statMounts(stats)
 	return stats, nil
+}
+
+func (s *filesystemStats) setUsage(fs *unix.Statfs_t) {
+	s.size = float64(fs.F_blocks) * float64(fs.F_bsize)
+	s.free = float64(fs.F_bfree) * float64(fs.F_bsize)
+	s.avail = float64(fs.F_bavail) * float64(fs.F_bsize)
+	s.files = float64(fs.F_files)
+	s.filesFree = float64(fs.F_ffree)
 }
