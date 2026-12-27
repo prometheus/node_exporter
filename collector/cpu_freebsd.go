@@ -34,15 +34,7 @@ type clockinfo struct {
 	profhz int32 // profiling clock frequency
 }
 
-type cputime struct {
-	user float64
-	nice float64
-	sys  float64
-	intr float64
-	idle float64
-}
-
-func getCPUTimes() ([]cputime, error) {
+func getCPUTimes() ([]freeBSDCPUTime, error) {
 	const states = 5
 
 	clockb, err := unix.SysctlRaw("kern.clockrate")
@@ -68,7 +60,7 @@ func getCPUTimes() ([]cputime, error) {
 		cpb = cpb[unsafe.Sizeof(int(0)):]
 	}
 
-	cpus := make([]cputime, len(times)/states)
+	cpus := make([]freeBSDCPUTime, len(times)/states)
 	for i := 0; i < len(times); i += states {
 		cpu := &cpus[i/states]
 		cpu.user = times[i]
@@ -107,9 +99,8 @@ func NewStatCollector(logger *slog.Logger) (Collector, error) {
 func (c *statCollector) Update(ch chan<- prometheus.Metric) error {
 	// We want time spent per-cpu per CPUSTATE.
 	// CPUSTATES (number of CPUSTATES) is defined as 5U.
-	// Order: CP_USER | CP_NICE | CP_SYS | CP_IDLE | CP_INTR
-	// sysctl kern.cp_times provides hw.ncpu * CPUSTATES long integers:
-	//   hw.ncpu * (space-separated list of the above variables)
+	// Order: CP_USER | CP_NICE | CP_SYS | CP_INTR | CP_IDLE
+	// kern.cp_times provides CPUSTATES long integers per CPU ID up to mp_maxid.
 	//
 	// Each value is a counter incremented at frequency
 	//   kern.clockrate.(stathz | hz)
@@ -120,7 +111,7 @@ func (c *statCollector) Update(ch chan<- prometheus.Metric) error {
 	if err != nil {
 		return err
 	}
-	for cpu, t := range cpuTimes {
+	for cpu, t := range activeFreeBSDCPUs(cpuTimes) {
 		lcpu := strconv.Itoa(cpu)
 		ch <- c.cpu.mustNewConstMetric(float64(t.user), lcpu, "user")
 		ch <- c.cpu.mustNewConstMetric(float64(t.nice), lcpu, "nice")
