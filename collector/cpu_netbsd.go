@@ -127,15 +127,19 @@ func sortFilterSysmonProperties(props sysmonProperties, prefix string) []string 
 	return keys
 }
 
+var cpuTemperatureRE = regexp.MustCompile("^cpu([0-9]+) temperature$")
+
 func convertTemperatures(prop sysmonProperty, res map[int]float64) error {
 	for _, val := range prop {
 		if val.State == "invalid" || val.State == "unknown" || val.State == "" {
 			continue
 		}
 
-		re := regexp.MustCompile("^cpu([0-9]+) temperature$")
-		core := re.FindStringSubmatch(val.Description)[1]
-		ncore, _ := strconv.Atoi(core)
+		m := cpuTemperatureRE.FindStringSubmatch(val.Description)
+		if m == nil {
+			continue
+		}
+		ncore, _ := strconv.Atoi(m[1])
 		temperature := (float64(uint64(val.CurValue)) / 1000000) - 273.15
 		res[ncore] = temperature
 	}
