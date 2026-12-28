@@ -127,7 +127,11 @@ func (c *zfsCollector) updateZfsStats(subsystem string, ch chan<- prometheus.Met
 		var valueAsFloat64 float64
 		switch value := v.(type) {
 		case int64:
-			valueAsFloat64 = float64(value)
+			// kstat values such as arcstats memory_available_bytes can go
+			// negative when ZFS overestimates the reclaimable memory.
+			// Negative values are clamped to zero, since a metric cannot
+			// report a negative amount of available memory.
+			valueAsFloat64 = float64(max(value, 0))
 		case uint64:
 			valueAsFloat64 = float64(value)
 		}

@@ -16,9 +16,15 @@
 package collector
 
 import (
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func TestArcstatsParsing(t *testing.T) {
@@ -568,4 +574,47 @@ func TestPoolStateParsing(t *testing.T) {
 	if !handlerCalled {
 		t.Fatal("Zpool parsing handler was not called for some expected sysctls")
 	}
+}
+
+func TestArcstatsNegativeMemoryAvailableBytes(t *testing.T) {
+	*procPath = "fixtures/proc"
+
+	c, err := NewZFSCollector(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(zfsTestCollector{c: c})
+
+	sink := make(chan prometheus.Metric)
+	go func() {
+		if err := c.Update(sink); err != nil {
+			panic(err)
+		}
+		close(sink)
+	}()
+
+	expected := `
+		# HELP node_zfs_arc_memory_available_bytes kstat.zfs.misc.arcstats.memory_available_bytes
+		# TYPE node_zfs_arc_memory_available_bytes untyped
+		node_zfs_arc_memory_available_bytes 0
+	`
+	err = testutil.GatherAndCompare(reg, strings.NewReader(expected),
+		"node_zfs_arc_memory_available_bytes")
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+type zfsTestCollector struct {
+	c Collector
+}
+
+func (c zfsTestCollector) Collect(ch chan<- prometheus.Metric) {
+	c.c.Update(ch)
+}
+
+func (c zfsTestCollector) Describe(ch chan<- *prometheus.Desc) {
+	prometheus.DescribeByCollect(c, ch)
 }
