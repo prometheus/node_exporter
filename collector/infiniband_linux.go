@@ -94,7 +94,7 @@ func NewInfiniBandCollector(logger *slog.Logger) (Collector, error) {
 		// https://enterprise-support.nvidia.com/s/article/understanding-mlx5-linux-counters-and-status-parameters
 		"duplicate_requests_packets_total":          "The number of received packets. A duplicate request is a request that had been previously executed.",
 		"implied_nak_seq_errors_total":              "The number of time the requested decided an ACK. with a PSN larger than the expected PSN for an RDMA read or response.",
-		"lifespan_seconds":                          "The maximum period in ms which defines the aging of the counter reads. Two consecutive reads within this period might return the same values.",
+		"lifespan_seconds":                          "The maximum period in seconds which defines the aging of the counter reads. Two consecutive reads within this period might return the same values.",
 		"local_ack_timeout_errors_total":            "The number of times QP's ack timer expired for RC, XRC, DCT QPs at the sender side. The QP retry limit was not exceed, therefore it is still recoverable error.",
 		"np_cnp_packets_sent_total":                 "The number of CNP packets sent by the Notification Point when it noticed congestion experienced in the RoCEv2 IP header (ECN bits). The counters was added in MLNX_OFED 4.1",
 		"np_ecn_marked_roce_packets_received_total": "The number of RoCEv2 packets received by the notification point which were marked for experiencing the congestion (ECN bits where '11' on the ingress RoCE traffic) . The counters was added in MLNX_OFED 4.1",
@@ -226,7 +226,8 @@ func (c *infinibandCollector) Update(ch chan<- prometheus.Metric) error {
 
 			// port.HwCounters
 			if port.HwCounters.Lifespan != nil {
-				c.pushMetric(ch, "lifespan_seconds", *port.HwCounters.Lifespan/1000, port.Name, portStr, prometheus.GaugeValue)
+				// The kernel reports lifespan in milliseconds.
+				ch <- prometheus.MustNewConstMetric(c.metricDescs["lifespan_seconds"], prometheus.GaugeValue, float64(*port.HwCounters.Lifespan)/1000, port.Name, portStr)
 			}
 
 			c.pushCounter(ch, "duplicate_requests_packets_total", port.HwCounters.DuplicateRequest, port.Name, portStr)
