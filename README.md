@@ -52,6 +52,9 @@ docker run -d \
   --path.rootfs=/host
 ```
 
+Podman also supports `--pid=host` to use the host's PID namespace.
+This gives the container access to host processes; see the [Podman run documentation](https://docs.podman.io/en/v6.1.4/markdown/podman-run.1.html) for details.
+
 For Docker compose, similar flag changes are needed.
 
 ```yaml
