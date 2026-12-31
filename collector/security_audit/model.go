@@ -90,7 +90,7 @@ type wireExecEvent struct {
 	ArgvTruncated uint8
 	Reserved      uint8
 	Executable    [256]int8
-	Argv          [4096]int8
+	Argv          [16384]int8
 }
 
 type wireNetworkEvent struct {

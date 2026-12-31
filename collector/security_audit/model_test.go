@@ -52,6 +52,19 @@ func TestDecodeExecArgv(t *testing.T) {
 	}
 }
 
+// TestDecodeLongExecArgv checks that a long classpath and the final argument survive decoding.
+func TestDecodeLongExecArgv(t *testing.T) {
+	event := wireExecEvent{Argc: 64}
+	event.Header.EventType = eventProcessExec
+	classpath := strings.Repeat("a", 8190)
+	// Place the last argument beyond the previous 4096-byte event payload.
+	copyInt8(event.Argv[:], "java\x00-classpath\x00"+classpath+"\x00"+strings.Repeat("-X\x00", 60)+"Main")
+	exec := decodeFixture(t, event).(processExecRecord)
+	if len(exec.Argv) != 64 || exec.Argv[2] != classpath || exec.Argv[63] != "Main" || exec.ArgvTruncated {
+		t.Fatalf("unexpected exec decode: argc=%d truncated=%t", len(exec.Argv), exec.ArgvTruncated)
+	}
+}
+
 // TestDecodeFileAndSignal verifies stable file path and signal target semantics.
 func TestDecodeFileAndSignal(t *testing.T) {
 	fileEvent := wireFileEvent{Device: 2049, Inode: 123456, RequestedBytes: 4096, Bytes: 1024,

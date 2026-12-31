@@ -33,7 +33,7 @@ IPv4/IPv6 TCP 连接，以及显式启用后的 SSH 输入命令，并将每个�
 
 | 模块 | 事件 | 说明 |
 | --- | --- | --- |
-| `proc` | `process_fork`、`process_exec`、`process_exit` | 采集进程组首领的创建、成功 exec 和退出；普通线程 clone 不输出 fork 事件。exec 的 argv 最多 20 项、单项 256 字节、总计 4096 字节。 |
+| `proc` | `process_fork`、`process_exec`、`process_exit` | 采集进程组首领的创建、成功 exec 和退出；普通线程 clone 不输出 fork 事件。exec 的 argv 最多 64 项、单项 8192 字节、总计 16384 字节（含各参数末尾的 NUL）。 |
 | `file` | `file_open`、`file_read`、`file_write`、`file_close`、`file_unlink`、`directory_remove` | 采集文件打开、实际成功读写、关闭、删除和目录删除结果，不读取文件内容或用户缓冲区。 |
 | `network` | `inet_csk_accept` | 采集本机 TCP 服务接受的入站 IPv4/IPv6 连接；首版不采集主动出站连接。 |
 | `ops` | `signal_send` | 采集 `kill`、`tkill`、`tgkill` 和 `pidfd_send_signal` 的实际调用结果。 |

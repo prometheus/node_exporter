@@ -24,9 +24,9 @@ struct user_pt_regs {
 #define EXECUTABLE_LEN 256
 #define REQUEST_PATH_LEN 256
 #define PATH_LEN 512
-#define MAX_ARGC 20
-#define MAX_ARG_LEN 256
-#define MAX_ARGV_BYTES 4096
+#define MAX_ARGC 64
+#define MAX_ARG_LEN 8192
+#define MAX_ARGV_BYTES 16384
 #define AF_INET_VALUE 2
 #define AF_INET6_VALUE 10
 #define IPPROTO_TCP_VALUE 6
@@ -433,7 +433,7 @@ struct {
 
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
-    __uint(max_entries, 4096);
+    __uint(max_entries, 1024);
     __type(key, __u64);
     __type(value, struct exec_pending);
 } pending_execs SEC(".maps");
@@ -1535,10 +1535,12 @@ int handle_process_exec(struct trace_event_raw_sched_process_exec *ctx)
         event->argv_truncated = pending->argv_truncated;
         event->reserved = 0;
         __builtin_memcpy(event->executable, process_context.executable, sizeof(event->executable));
-#pragma unroll
-        for (int chunk = 0; chunk < MAX_ARGV_BYTES / 256; chunk++)
-            __builtin_memcpy(event->argv + chunk * 256, pending->argv + chunk * 256, 256);
-        if (pending->argv_truncated)
+        // Avoid expanding the 16 KiB copy beyond the BPF branch instruction range.
+        if (bpf_probe_read_kernel(event->argv, sizeof(event->argv), pending->argv)) {
+            event->argc = 0;
+            event->argv_truncated = 1;
+        }
+        if (event->argv_truncated)
             increment_stat(STAT_EXEC_ARGV_TRUNCATED);
         bpf_ringbuf_submit(event, 0);
         increment_stat(STAT_PROCESS_EMITTED);

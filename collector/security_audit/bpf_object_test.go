@@ -56,15 +56,18 @@ func TestSysEnterUsesConstantContextOffsets(t *testing.T) {
 // TestPendingExecMapHasVerifierPadding checks the conservative bound used by the verifier for
 // bpf_probe_read_user_str(pending->argv + offset, read_size, ...). The verifier treats the maximum
 // offset and maximum read size independently, so the map value needs tail padding even though the
-// program's remaining-byte calculation prevents writes past the logical 4096-byte argv payload.
+// program's remaining-byte calculation prevents writes past the logical 16384-byte argv payload.
 func TestPendingExecMapHasVerifierPadding(t *testing.T) {
 	const (
-		maxArgvBytes = uint32(4096)
-		maxArgLength = uint32(256)
+		maxArgvBytes = uint32(16384)
+		maxArgLength = uint32(8192)
 	)
 	spec, err := loadBpf()
 	if err != nil {
 		t.Fatalf("LoadCollectionSpec() error = %v", err)
+	}
+	if pending := spec.Maps["pending_execs"]; pending == nil || pending.MaxEntries != 1024 {
+		t.Fatalf("expected pending_execs with 1024 entries, got %v", pending)
 	}
 	var pendingType *btf.Struct
 	if err := spec.Types.TypeByName("exec_pending", &pendingType); err != nil {

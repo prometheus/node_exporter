@@ -42,7 +42,7 @@ type bpfExecEvent struct {
 	ArgvTruncated uint8
 	Reserved      uint8
 	Executable    [256]int8
-	Argv          [4096]int8
+	Argv          [16384]int8
 }
 
 type bpfExecPending struct {
@@ -50,8 +50,8 @@ type bpfExecPending struct {
 	ArgvTruncated   uint8
 	Reserved        uint8
 	ArgvBytes       uint32
-	Argv            [4096]int8
-	VerifierPadding [256]int8
+	Argv            [16384]int8
+	VerifierPadding [8192]int8
 }
 
 type bpfFileAggregateControl struct {
