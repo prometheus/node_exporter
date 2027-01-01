@@ -133,7 +133,7 @@ jobs:
         with:
           persist-credentials: false
       - name: test-e2e
-        uses: vmactions/netbsd-vm@c8a0d7ddb84619a7a8cc4e652efa7950b3fd9f92  # v1.5.2
+        uses: vmactions/netbsd-vm@21339cf88be0feed8dbf0021713e38f0af80efb0  # v1.5.5
         with:
           copyback: false
           envs: 'GO_VERSION GNU_TAR_VERSION'
