@@ -289,6 +289,12 @@ func TestMountOptionsStringReadOnlyDetection(t *testing.T) {
 }
 
 func TestPathRootfs(t *testing.T) {
+	t.Cleanup(func() {
+		if _, err := kingpin.CommandLine.Parse([]string{"--path.rootfs", "/"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	if _, err := kingpin.CommandLine.Parse([]string{"--path.procfs", "./fixtures_bindmount/proc", "--path.rootfs", "/host"}); err != nil {
 		t.Fatal(err)
 	}
@@ -313,5 +319,44 @@ func TestPathRootfs(t *testing.T) {
 		if _, ok := expected[fs.mountPoint]; !ok {
 			t.Errorf("Got unexpected %s", fs.mountPoint)
 		}
+	}
+}
+
+func TestPathRootfsTrailingSlash(t *testing.T) {
+	t.Cleanup(func() {
+		if _, err := kingpin.CommandLine.Parse([]string{"--path.rootfs", "/"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	if _, err := kingpin.CommandLine.Parse([]string{"--path.procfs", "./fixtures_bindmount/proc", "--path.rootfs", "/host/"}); err != nil {
+		t.Fatal(err)
+	}
+
+	filesystems, err := mountPointDetails(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := make(map[string]bool, len(filesystems))
+	for _, fs := range filesystems {
+		got[fs.mountPoint] = true
+	}
+	for _, want := range []string{"/", "/media/volume1", "/media/volume2", "/dev/shm", "/run/lock", "/sys/fs/cgroup"} {
+		if !got[want] {
+			t.Errorf("missing expected mount point %q (got %v)", want, got)
+		}
+	}
+
+	// With the trailing slash cleaned, the default mount-points-exclude regex
+	// matches the host's privileged mounts again.
+	filter := newDeviceFilter(defMountPointsExcluded, "")
+	for _, ignored := range []string{"/dev/shm", "/sys/fs/cgroup"} {
+		if !filter.ignored(ignored) {
+			t.Errorf("default mount-points-exclude did not ignore %q", ignored)
+		}
+	}
+	if filter.ignored("/media/volume1") {
+		t.Errorf("default mount-points-exclude unexpectedly ignored %q", "/media/volume1")
 	}
 }

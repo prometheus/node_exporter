@@ -77,6 +77,12 @@ func TestCustomSysPath(t *testing.T) {
 }
 
 func TestRootfsStripPrefix(t *testing.T) {
+	t.Cleanup(func() {
+		if _, err := kingpin.CommandLine.Parse([]string{"--path.rootfs", "/"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	tests := []struct {
 		rootfs string
 		path   string
@@ -89,6 +95,15 @@ func TestRootfsStripPrefix(t *testing.T) {
 		{"/host/", "/host", "/"},
 		{"/host", "/hostname/data", "/hostname/data"},
 		{"/host", "/hostname", "/hostname"},
+		{"//", "/host/media/volume1", "/host/media/volume1"},
+		{"/host//", "/host/media/volume1", "/media/volume1"},
+		{"/host//", "/host", "/"},
+		{"/host/.", "/host/media/volume1", "/media/volume1"},
+		{"/a/../host", "/host/media/volume1", "/media/volume1"},
+		{"/host", "/host/host/x", "/host/x"},
+		{"/host", "/host dir/x", "/host dir/x"},
+		{"/var/lib/host", "/var/lib/hostx", "/var/lib/hostx"},
+		{"", "/host/media/volume1", "/host/media/volume1"},
 	}
 
 	for _, test := range tests {
