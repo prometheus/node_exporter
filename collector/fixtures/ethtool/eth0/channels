@@ -1,0 +1,12 @@
+# ethtool -l eth0
+Channel parameters for eth0:
+Pre-set maximums:
+RX:		96
+TX:		96
+Other:		1
+Combined:	96
+Current hardware settings:
+RX:		0
+TX:		0
+Other:		1
+Combined:	32
