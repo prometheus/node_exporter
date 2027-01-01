@@ -46,12 +46,15 @@ func udevDataFilePath(name string) string {
 }
 
 func rootfsStripPrefix(path string) string {
-	if *rootfsPath == "/" {
+	rootfs := filepath.Clean(*rootfsPath)
+	if rootfs == "/" {
 		return path
 	}
-	stripped := strings.TrimPrefix(path, *rootfsPath)
-	if stripped == "" {
+	if path == rootfs {
 		return "/"
 	}
-	return stripped
+	if stripped, ok := strings.CutPrefix(path, rootfs); ok && strings.HasPrefix(stripped, "/") {
+		return stripped
+	}
+	return path
 }
