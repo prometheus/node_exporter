@@ -90,9 +90,8 @@ func getMemInfoNuma() ([]meminfoMetric, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer meminfoFile.Close()
-
 		numaInfo, err := parseMemInfoNuma(meminfoFile)
+		_ = meminfoFile.Close()
 		if err != nil {
 			return nil, err
 		}
@@ -102,14 +101,15 @@ func getMemInfoNuma() ([]meminfoMetric, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer numastatFile.Close()
 
 		nodeNumber := meminfoNodeRE.FindStringSubmatch(node)
 		if nodeNumber == nil {
+			_ = numastatFile.Close()
 			return nil, fmt.Errorf("device node string didn't match regexp: %s", node)
 		}
 
 		numaStat, err := parseMemInfoNumaStat(numastatFile, nodeNumber[1])
+		_ = numastatFile.Close()
 		if err != nil {
 			return nil, err
 		}
